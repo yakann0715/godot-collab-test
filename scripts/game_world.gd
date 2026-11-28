@@ -54,6 +54,7 @@ var _ceil_lights: Array[OmniLight3D] = []
 var _touch_mode := false
 var _joy_touch := -1  # 移動スティックに割り当てたタッチ番号
 var _look_touch := -1  # 視点に割り当てたタッチ番号
+var _look_last := Vector2.ZERO  # 視点の指の前回位置（移動量は位置差分で自前計算する）
 var _debug := false  # 入力診断表示（一時停止メニューで切替）
 var _debug_label: Label
 var _ev_log: Array[String] = []
@@ -507,6 +508,7 @@ func _input(event: InputEvent) -> void:
 				_joystick.press_at(event.position)
 			elif event.position.x >= border and _look_touch == -1:
 				_look_touch = event.index
+				_look_last = event.position
 		else:
 			if event.index == _joy_touch:
 				_joy_touch = -1
@@ -520,14 +522,20 @@ func _input(event: InputEvent) -> void:
 		if event.index == _joy_touch:
 			_joystick.drag_to(event.position)
 		elif event.index == _look_touch:
-			_player.apply_look(event.relative, 0.005)
+			# 移動量は event.relative を使わず、指の現在位置と前回位置の差分で出す。
+			# Web実機では二本指のとき relative が他方の指と混ざって壊れるため
+			var d: Vector2 = event.position - _look_last
+			_look_last = event.position
+			if d.length() > 80.0:
+				d = d.normalized() * 80.0
+			_player.apply_look(d, 0.005)
 		elif _joy_touch == -1 and event.position.x < get_viewport().get_visible_rect().size.x * 0.4:
 			# 押下を取りこぼした指はドラッグから割り当て直す（実機対策）
 			_joy_touch = event.index
 			_joystick.press_at(event.position)
 		elif _look_touch == -1 and event.position.x >= get_viewport().get_visible_rect().size.x * 0.4 and not _is_on_hud_button(event.position):
 			_look_touch = event.index
-			_player.apply_look(event.relative, 0.005)
+			_look_last = event.position
 
 
 ## 診断用: 直近の入力イベントを短く記録する
