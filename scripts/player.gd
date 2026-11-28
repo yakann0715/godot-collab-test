@@ -44,7 +44,7 @@ func _ready() -> void:
 	_spot.light_energy = 3.2
 	_spot.spot_range = 20.0
 	_spot.spot_angle = 30.0
-	_spot.shadow_enabled = true
+	_spot.shadow_enabled = false  # 影はモバイル負荷が高いためOFF
 	_camera.add_child(_spot)
 	# 手元をほんのり照らす補助ライト
 	var fill := OmniLight3D.new()

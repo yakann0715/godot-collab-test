@@ -394,8 +394,8 @@ func _process(delta: float) -> void:
 		return
 	_pc_prompt.visible = not _touch_mode and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	if _debug:
-		_debug_label.text = "診断 joy指=%d look指=%d スティック=(%.2f,%.2f) 伝達=(%.2f,%.2f)\n速度=(%.1f,%.1f) 位置=(%.1f,%.1f) 床=%s\n入力履歴: %s" % [
-			_joy_touch, _look_touch, _joystick.value.x, _joystick.value.y,
+		_debug_label.text = "診断 FPS=%d joy指=%d look指=%d スティック=(%.2f,%.2f) 伝達=(%.2f,%.2f)\n速度=(%.1f,%.1f) 位置=(%.1f,%.1f) 床=%s\n入力履歴: %s" % [
+			Engine.get_frames_per_second(), _joy_touch, _look_touch, _joystick.value.x, _joystick.value.y,
 			_player.external_move.x, _player.external_move.y,
 			_player.velocity.x, _player.velocity.z,
 			_player.global_position.x, _player.global_position.z,
