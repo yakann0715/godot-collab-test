@@ -1,16 +1,21 @@
-extends Node3D
-## ミニゲーム1『背面射撃 スナイパー作戦』（新規作成・単体で完結）。
-## 普段はガンナーを背後から見る三人称視点。照準ボタンで一人称スコープ視点に切り替わる。
+extends Node2D
+## ミニゲーム1『背面射撃 スナイパー作戦』（2D版・単体で完結）。
+## 射撃パートは2D素材前提: 背景・ガンナー・敵ドローンはすべてコード描画の2Dイラストで構成し、
+## 呼吸や髪の揺れ、反動、マズルフラッシュ、敵の浮遊・被弾フラッシュなどをアニメーションさせる
+## 「動くイラスト（動画風）」演出にする。
+## 普段はガンナーを背後から見る背面視点。照準ボタンで一人称の照準視点に切り替わる
+## （2Dワールドをズームし、ガンナーを隠してスコープ枠とクロスヘア、ライフルの描画を重ねる）。
 ## 敵ドローンがレーンを進んでくるので、位置を変えて避けつつ狙撃して全5ウェーブを守り切る。
 ## 操作: A/D・◀▶ボタン=移動 / 右クリック・Space・照準ボタン=照準切替 / クリック・射撃ボタン=射撃 / R・装填ボタン=リロード。
-## 照準中はマウス位置（PC）またはドラッグ（タッチ）でクロスヘアを動かす。
 
 signal game_finished(clear: bool, score: int)
 
 const FONT: Font = preload("res://assets/fonts/MPLUS1p-Regular.ttf")
 const MAG := 5
 const MAX_HP := 100
-const LANES: Array[float] = [-3.2, 0.0, 3.2]
+const VIEW := Vector2(1280, 720)
+const CENTER := Vector2(640, 360)
+const LANE_OFF: Array[float] = [-300.0, 0.0, 300.0]
 const WAVES: Array = [
 	{"count": 4, "hp": 2, "speed": 1.7, "shoot": 3.0},
 	{"count": 6, "hp": 2, "speed": 2.0, "shoot": 2.7},
@@ -19,12 +24,317 @@ const WAVES: Array = [
 	{"count": 11, "hp": 4, "speed": 3.1, "shoot": 1.8},
 ]
 
-var _cam: Camera3D
-var _cam_pos := Vector3(0, 2.7, 5.4)
-var _gunner: Node3D
-var _gunner_x := 0.0
-var _view_rifle: Node3D
-var _muzzle: MeshInstance3D
+
+# ================================================================ 2Dイラスト描画クラス
+## 遠景: 空・月・廃墟シルエット（パララックス最奥）
+class BgFar:
+	extends Node2D
+	var t := 0.0
+
+	func _draw() -> void:
+		# 空のグラデーション（帯で近似）
+		var bands := 14
+		for i in bands:
+			var f := float(i) / float(bands)
+			var c := Color(0.05, 0.08, 0.18).lerp(Color(0.24, 0.2, 0.34), f)
+			draw_rect(Rect2(-260, -80 + f * 400.0, 1800, 400.0 / bands + 2.0), c)
+		# 星
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 777
+		for i in 60:
+			var p := Vector2(rng.randf_range(-240, 1520), rng.randf_range(-60, 210))
+			var a := 0.35 + 0.4 * sin(t * 1.7 + float(i) * 1.3)
+			draw_circle(p, 1.6, Color(1, 1, 1, clampf(a, 0.1, 0.8)))
+		# 月
+		draw_circle(Vector2(1050, 92), 42, Color(0.92, 0.9, 0.78))
+		draw_circle(Vector2(1032, 80), 40, Color(0.16, 0.15, 0.3))
+		# 遠景の廃墟ビル群
+		var sil := Color(0.09, 0.11, 0.2)
+		var xs := [-220.0, -60.0, 130.0, 330.0, 520.0, 760.0, 980.0, 1180.0, 1360.0]
+		var hs := [150.0, 210.0, 120.0, 240.0, 165.0, 225.0, 140.0, 195.0, 155.0]
+		var ws := [150.0, 170.0, 180.0, 160.0, 210.0, 190.0, 170.0, 180.0, 170.0]
+		for i in xs.size():
+			draw_rect(Rect2(xs[i], 330 - hs[i], ws[i], hs[i]), sil)
+			# 窓明かり
+			for wy in range(int(330 - hs[i]) + 18, 315, 26):
+				for wx in range(int(xs[i]) + 14, int(xs[i] + ws[i]) - 12, 30):
+					if (wx * 7 + wy * 13) % 5 == 0:
+						draw_rect(Rect2(wx, wy, 7, 9), Color(1.0, 0.8, 0.4, 0.5))
+
+
+## 中景〜地面: 地面・レーン・瓦礫・遠くの土嚢列
+class BgGround:
+	extends Node2D
+	var t := 0.0
+
+	func _draw() -> void:
+		# 地面
+		draw_rect(Rect2(-260, 322, 1800, 480), Color(0.16, 0.15, 0.17))
+		draw_rect(Rect2(-260, 322, 1800, 10), Color(0.24, 0.22, 0.22))
+		# レーンのガイドライン（奥へ収束）
+		for lx in [370.0, 910.0]:
+			draw_line(Vector2(lx, 720), Vector2(640 + (lx - 640) * 0.34, 330), Color(0.5, 0.48, 0.4, 0.55), 3.0)
+		for i in 7:
+			var f := float(i) / 7.0
+			var y := 348.0 + pow(f, 1.6) * 350.0
+			draw_line(Vector2(120 - f * 60, y), Vector2(1160 + f * 60, y), Color(0, 0, 0, 0.13), 2.0)
+		# 瓦礫や岩
+		var rub := Color(0.11, 0.11, 0.13)
+		draw_colored_polygon(PackedVector2Array([Vector2(90, 470), Vector2(150, 420), Vector2(215, 470)]), rub)
+		draw_colored_polygon(PackedVector2Array([Vector2(1080, 520), Vector2(1160, 455), Vector2(1245, 520)]), rub)
+		draw_colored_polygon(PackedVector2Array([Vector2(180, 610), Vector2(235, 565), Vector2(295, 610)]), Color(0.13, 0.12, 0.14))
+		# 壊れた壁（左右）
+		draw_rect(Rect2(-240, 300, 210, 190), Color(0.12, 0.12, 0.17))
+		draw_rect(Rect2(1310, 285, 210, 205), Color(0.12, 0.12, 0.17))
+		draw_rect(Rect2(-240, 300, 210, 16), Color(0.2, 0.18, 0.2))
+
+
+## ガンナー背面イラスト（原点=足元中央）。髪揺れ・呼吸・反動・マズルフラッシュを描画する。
+class GunnerArt:
+	extends Node2D
+	var sway := 0.0
+	var breath := 0.0
+	var recoil := 0.0
+	var flash := 0.0
+
+	func _rounded(r: Rect2, c: Color, rad := 10) -> void:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = c
+		sb.corner_radius_top_left = rad
+		sb.corner_radius_top_right = rad
+		sb.corner_radius_bottom_left = rad
+		sb.corner_radius_bottom_right = rad
+		draw_style_box(sb, r)
+
+	func _draw() -> void:
+		var bob := breath * 2.0
+		var rec := recoil * 7.0
+		# 影
+		draw_set_transform(Vector2(0, 6), 0, Vector2(1, 0.28))
+		draw_circle(Vector2.ZERO, 74, Color(0, 0, 0, 0.35))
+		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		var skin := Color(0.96, 0.8, 0.66)
+		var hair := Color(0.42, 0.24, 0.13)
+		var hair_d := Color(0.33, 0.18, 0.1)
+		var uniform := Color(0.14, 0.48, 0.54)
+		var uniform_d := Color(0.09, 0.34, 0.4)
+		var dark := Color(0.1, 0.13, 0.18)
+		# 脚とブーツ
+		_rounded(Rect2(-34, -78, 24, 66), dark, 8)
+		_rounded(Rect2(10, -78, 24, 66), dark, 8)
+		_rounded(Rect2(-40, -18, 34, 16), Color(0.06, 0.07, 0.09), 6)
+		_rounded(Rect2(6, -18, 34, 16), Color(0.06, 0.07, 0.09), 6)
+		# コート裾
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-46, -150 + bob), Vector2(46, -150 + bob), Vector2(56, -66), Vector2(-56, -66)]), uniform_d)
+		# 胴（制服）
+		_rounded(Rect2(-48, -208 + bob, 96, 66), uniform, 16)
+		# ベルトとポーチ
+		draw_rect(Rect2(-48, -150 + bob, 96, 10), Color(0.2, 0.16, 0.1))
+		_rounded(Rect2(24, -146 + bob, 20, 22), Color(0.3, 0.24, 0.14), 4)
+		# バックパック（背中）
+		_rounded(Rect2(-30, -202 + bob, 60, 52), Color(0.16, 0.2, 0.24), 10)
+		_rounded(Rect2(-30, -202 + bob, 60, 12), Color(0.75, 0.3, 0.25), 5)
+		draw_line(Vector2(14, -202 + bob), Vector2(22, -232 + bob), Color(0.6, 0.65, 0.7), 3.0)
+		draw_circle(Vector2(22, -234 + bob), 3.5, Color(1, 0.3, 0.25))
+		# 腕（右腕はライフルへ、左腕は支えへ）
+		draw_line(Vector2(42, -196 + bob), Vector2(74, -158 + bob + rec * 0.4), uniform, 17.0)
+		draw_line(Vector2(-42, -196 + bob), Vector2(-16, -140 + bob), uniform, 17.0)
+		draw_circle(Vector2(74, -156 + bob + rec * 0.4), 9, skin)
+		draw_circle(Vector2(-14, -138 + bob), 9, skin)
+		# ライフル（背後から右上へ構える）
+		var base := Vector2(30, -150 + bob + rec)
+		var tip := Vector2(118, -238 + bob + rec)
+		draw_line(base, tip, Color(0.07, 0.08, 0.1), 13.0)
+		draw_line(base + Vector2(-14, 8), base + Vector2(8, -2), Color(0.07, 0.08, 0.1), 16.0) # ストック
+		var mid := base.lerp(tip, 0.55)
+		draw_line(mid + Vector2(-4, -12), mid + Vector2(10, -18), Color(0.07, 0.08, 0.1), 7.0) # スコープ
+		draw_line(base.lerp(tip, 0.3), base.lerp(tip, 0.3) + Vector2(4, 16), Color(0.07, 0.08, 0.1), 8.0) # マガジン
+		if flash > 0.0:
+			var s := 26.0 * flash
+			var star := PackedVector2Array()
+			for i in 8:
+				var ang := float(i) * PI / 4.0 + 0.4
+				var r := s if i % 2 == 0 else s * 0.38
+				star.append(tip + Vector2(cos(ang), sin(ang)) * r)
+			draw_colored_polygon(star, Color(1, 0.85, 0.35, flash))
+			draw_circle(tip, 7.0 * flash, Color(1, 0.95, 0.6, flash))
+		# 首と頭（後頭部）
+		draw_rect(Rect2(-9, -226 + bob, 18, 14), skin)
+		draw_circle(Vector2(0, -238 + bob), 27, skin)
+		# 後ろ髪（頭を覆う）＋サイドの毛束
+		draw_circle(Vector2(0, -242 + bob), 28, hair)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-27, -238 + bob), Vector2(-14, -196 + bob), Vector2(-4, -238 + bob)]), hair_d)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(27, -238 + bob), Vector2(15, -198 + bob), Vector2(5, -238 + bob)]), hair_d)
+		# ポニーテール（揺れる）
+		var sw := sway * 13.0
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(-5, -262 + bob), Vector2(11, -262 + bob),
+			Vector2(20 + sw, -196 + bob), Vector2(6 + sw, -188 + bob), Vector2(-6 + sw * 0.6, -198 + bob)]), hair)
+		draw_circle(Vector2(3, -261 + bob), 6, Color(0.3, 0.85, 0.9)) # 髪留め
+		# キャップ
+		draw_arc(Vector2(0, -246 + bob), 29, PI, TAU, 24, uniform_d, 13.0)
+		draw_line(Vector2(-29, -246 + bob), Vector2(29, -246 + bob), uniform_d, 5.0)
+
+
+## 土嚢バリケード（ガンナーの前・画面下）
+class CoverArt:
+	extends Node2D
+
+	func _draw() -> void:
+		var sand := Color(0.5, 0.42, 0.29)
+		var sand_d := Color(0.42, 0.35, 0.23)
+		for row in 2:
+			var y := -34.0 + row * 30.0
+			for i in 7:
+				var x := -215.0 + i * 62.0 + (row % 2) * 26.0
+				var sb := StyleBoxFlat.new()
+				sb.bg_color = sand if (i + row) % 2 == 0 else sand_d
+				sb.corner_radius_top_left = 14
+				sb.corner_radius_top_right = 14
+				sb.corner_radius_bottom_left = 14
+				sb.corner_radius_bottom_right = 14
+				draw_style_box(sb, Rect2(x, y, 58, 27))
+		draw_rect(Rect2(-225, 24, 450, 8), Color(0, 0, 0, 0.25))
+
+
+## 敵ロボット/ドローンの2Dスプライト（原点=足元中央）
+class EnemyArt:
+	extends Node2D
+	var hp_frac := 1.0
+	var flash := 0.0
+	var t := 0.0
+	var phase := 0.0
+
+	func _rounded(r: Rect2, c: Color, rad := 8) -> void:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = c
+		sb.corner_radius_top_left = rad
+		sb.corner_radius_top_right = rad
+		sb.corner_radius_bottom_left = rad
+		sb.corner_radius_bottom_right = rad
+		draw_style_box(sb, r)
+
+	func _draw() -> void:
+		var hov := sin(t * 2.4 + phase) * 4.0
+		# 影
+		draw_set_transform(Vector2(0, 4), 0, Vector2(1, 0.25))
+		draw_circle(Vector2.ZERO, 46, Color(0, 0, 0, 0.32))
+		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		var hull := Color(0.32, 0.36, 0.45)
+		var dark := Color(0.16, 0.18, 0.24)
+		# 脚（歩行ポーズで交互）
+		var st := sin(t * 6.0 + phase) * 8.0
+		_rounded(Rect2(-26 + st, -44, 15, 42), dark, 6)
+		_rounded(Rect2(11 - st, -44, 15, 42), dark, 6)
+		# 胴体
+		_rounded(Rect2(-40, -128 + hov, 80, 88), hull, 12)
+		_rounded(Rect2(-40, -128 + hov, 80, 16), Color(0.42, 0.47, 0.56), 8)
+		# コア（脈動発光）
+		var pulse := 0.75 + 0.25 * sin(t * 5.0 + phase)
+		draw_circle(Vector2(0, -88 + hov), 15, Color(1, 0.45, 0.1, 0.35 * pulse))
+		draw_circle(Vector2(0, -88 + hov), 9, Color(1, 0.6, 0.15))
+		draw_circle(Vector2(0, -88 + hov), 4, Color(1, 0.9, 0.5))
+		# 腕＝キャノン
+		_rounded(Rect2(-58, -118 + hov, 15, 58), dark, 6)
+		_rounded(Rect2(43, -118 + hov, 15, 58), dark, 6)
+		draw_circle(Vector2(-50, -56 + hov), 7, Color(0.08, 0.08, 0.1))
+		draw_circle(Vector2(50, -56 + hov), 7, Color(0.08, 0.08, 0.1))
+		# 頭と赤い目
+		_rounded(Rect2(-24, -168 + hov, 48, 42), dark, 9)
+		var eye_a := 0.7 + 0.3 * sin(t * 3.0 + phase)
+		draw_rect(Rect2(-17, -152 + hov, 34, 7), Color(1, 0.16, 0.16, eye_a))
+		# アンテナと点滅灯
+		draw_line(Vector2(14, -168 + hov), Vector2(22, -192 + hov), Color(0.6, 0.65, 0.7), 3.0)
+		draw_circle(Vector2(22, -195 + hov), 4, Color(1, 0.25, 0.2, 0.4 + 0.6 * absf(sin(t * 2.6 + phase))))
+		# 被弾フラッシュ
+		if flash > 0.0:
+			_rounded(Rect2(-42, -170 + hov, 84, 132), Color(1, 1, 1, 0.55 * flash), 12)
+		# HPバー
+		draw_rect(Rect2(-42, -208 + hov, 84, 9), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(-40, -206 + hov, 80 * clampf(hp_frac, 0.0, 1.0), 5),
+			Color(0.35, 1, 0.45) if hp_frac > 0.35 else Color(1, 0.4, 0.3))
+
+
+## 敵弾（発光オーブ）
+class ShotArt:
+	extends Node2D
+
+	func _draw() -> void:
+		draw_circle(Vector2.ZERO, 13, Color(1, 0.2, 0.2, 0.3))
+		draw_circle(Vector2.ZERO, 7, Color(1, 0.3, 0.25))
+		draw_circle(Vector2.ZERO, 3, Color(1, 0.85, 0.7))
+
+
+## ヒット/爆発スパーク（放射状ライン）
+class SparkArt:
+	extends Node2D
+	var life := 1.0
+	var col := Color(1, 0.7, 0.3)
+	var big := 1.0
+
+	func _draw() -> void:
+		var r := 34.0 * big * (1.6 - life)
+		for i in 8:
+			var ang := float(i) * PI / 4.0 + 0.3
+			draw_line(Vector2(cos(ang), sin(ang)) * r * 0.35,
+				Vector2(cos(ang), sin(ang)) * r, Color(col.r, col.g, col.b, life), 3.5)
+		draw_circle(Vector2.ZERO, 8.0 * life * big, Color(1, 0.9, 0.55, life))
+
+
+## 照準時の一人称ライフル描画（HUDレイヤー内・画面右下）
+class RifleViewArt:
+	extends Node2D
+	var recoil := 0.0
+
+	func _draw() -> void:
+		var rec := recoil * 10.0
+		var gun := Color(0.08, 0.09, 0.11)
+		var gun_l := Color(0.16, 0.18, 0.22)
+		# 本体（右下から中央下へ伸びる）
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(60 + rec, 150 + rec), Vector2(330 + rec, 26 + rec),
+			Vector2(356 + rec, 52 + rec), Vector2(96 + rec, 196 + rec)]), gun)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(96 + rec, 196 + rec), Vector2(356 + rec, 52 + rec),
+			Vector2(372 + rec, 92 + rec), Vector2(140 + rec, 226 + rec)]), gun_l)
+		# スコープ筒
+		draw_line(Vector2(150 + rec, 96 + rec), Vector2(268 + rec, 34 + rec), gun_l, 20.0)
+		draw_circle(Vector2(272 + rec, 33 + rec), 13, Color(0.25, 0.7, 0.85))
+		# マガジンとグリップ、手（グローブ）
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(210 + rec, 108 + rec), Vector2(238 + rec, 96 + rec),
+			Vector2(252 + rec, 150 + rec), Vector2(224 + rec, 162 + rec)]), gun)
+		draw_circle(Vector2(168 + rec, 168 + rec), 20, Color(0.12, 0.3, 0.34))
+		draw_circle(Vector2(168 + rec, 162 + rec), 15, Color(0.96, 0.8, 0.66))
+
+
+## スコープの円形ビネット（HUDレイヤー内）
+class ScopeRingArt:
+	extends Node2D
+	var center := Vector2(640, 360)
+	var radius := 265.0
+
+	func _draw() -> void:
+		draw_arc(center, radius, 0, TAU, 72, Color(0, 0, 0, 0.9), 150.0)
+		draw_arc(center, radius - 76, 0, TAU, 72, Color(0.45, 1, 0.95, 0.8), 2.5)
+		# 十字目盛
+		draw_line(center + Vector2(-radius + 70, 0), center + Vector2(-52, 0), Color(0.45, 1, 0.95, 0.85), 2.0)
+		draw_line(center + Vector2(52, 0), center + Vector2(radius - 70, 0), Color(0.45, 1, 0.95, 0.85), 2.0)
+		draw_line(center + Vector2(0, -radius + 70), center + Vector2(0, -52), Color(0.45, 1, 0.95, 0.85), 2.0)
+		draw_line(center + Vector2(0, 52), center + Vector2(0, radius - 70), Color(0.45, 1, 0.95, 0.85), 2.0)
+
+
+# ================================================================ 本体
+var _cam: Camera2D
+var _bg_far: BgFar
+var _bg_ground: BgGround
+var _gunner: GunnerArt
+var _cover: CoverArt
+var _rifle_view: RifleViewArt
+var _scope_ring: ScopeRingArt
 var _hud: CanvasLayer
 var _hp_fg: ColorRect
 var _hp_label: Label
@@ -38,21 +348,23 @@ var _crosshair: Label
 var _scope_parts: Array[ColorRect] = []
 var _flash: ColorRect
 var _aim_btn: Button
-var _move_dir := 0
 var _btn_left := false
 var _btn_right := false
 
 var _aiming := false
-var _aim := Vector2.ZERO
+var _aim := Vector2.ZERO ## -1..1 の照準オフセット
+var _aim_override := Vector2.INF ## テスト用: 狙うワールド座標（INF=無効）
+var _zoom := 1.0
 var _touch_mode := false
+var _gunner_off := 0.0 ## 移動オフセット -280..280
 var _hp := MAX_HP
 var _score := 0
 var _ammo := MAG
 var _reloading := false
 var _reload_t := 0.0
 var _fire_cd := 0.0
+var _recoil := 0.0
 var _flash_t := 0.0
-var _muzzle_t := 0.0
 var _wave := -1
 var _spawn_left := 0
 var _spawn_t := 0.0
@@ -67,130 +379,30 @@ var _sparks: Array = []
 func _ready() -> void:
 	_touch_mode = DisplayServer.is_touchscreen_available()
 	_build_world()
-	_build_gunner()
 	_build_hud()
 	_update_hud()
 
 
-func _mat(c: Color, emission := Color(0, 0, 0), energy := 0.0, metallic := 0.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.metallic = metallic
-	m.roughness = 0.6
-	if energy > 0.0:
-		m.emission_enabled = true
-		m.emission = emission
-		m.emission_energy_multiplier = energy
-	return m
-
-
-func _box(parent: Node, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.position = pos
-	if mat != null:
-		mi.material_override = mat
-	parent.add_child(mi)
-	return mi
-
-
-# ---------------------------------------------------------------- ワールド
+# ---------------------------------------------------------------- ワールド（2D）
 func _build_world() -> void:
-	var we := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.04, 0.06, 0.11)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.56, 0.7)
-	env.ambient_light_energy = 0.75
-	we.environment = env
-	add_child(we)
-
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, -18, 0)
-	sun.light_energy = 0.85
-	sun.light_color = Color(1.0, 0.92, 0.8)
-	add_child(sun)
-	var fill := OmniLight3D.new()
-	fill.position = Vector3(0, 3.2, 3.5)
-	fill.light_energy = 0.5
-	fill.omni_range = 12.0
-	add_child(fill)
-
-	_cam = Camera3D.new()
-	_cam.fov = 70.0
-	add_child(_cam)
-	_cam.global_position = _cam_pos
-	_cam.look_at(Vector3(0, 1.1, -8), Vector3.UP)
-
-	# 地面とレーン
-	_box(self, Vector3(70, 0.1, 110), Vector3(0, -0.05, -42), _mat(Color(0.13, 0.14, 0.17)))
-	var line_mat := _mat(Color(0.55, 0.58, 0.6))
-	for lx in [-1.6, 1.6]:
-		for i in 12:
-			_box(self, Vector3(0.14, 0.02, 1.6), Vector3(lx, 0.02, -4 - i * 4.0), line_mat)
-	# 両側の建物シルエット
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261129
-	var bmat := _mat(Color(0.09, 0.11, 0.17))
-	var bmat2 := _mat(Color(0.12, 0.14, 0.22))
-	for side in [-1, 1]:
-		for i in 7:
-			var h := rng.randf_range(4.0, 10.0)
-			_box(self, Vector3(rng.randf_range(2.5, 4.5), h, rng.randf_range(3.0, 6.0)),
-				Vector3(side * rng.randf_range(8.5, 12.0), h * 0.5, -6 - i * 7.0),
-				bmat if i % 2 == 0 else bmat2)
-	# 遠景の壁（敵の出現地点の背後）
-	_box(self, Vector3(30, 9, 1), Vector3(0, 4.5, -52), _mat(Color(0.07, 0.09, 0.15)))
-	# 土嚢（バリケード）と木箱
-	var sand := _mat(Color(0.45, 0.38, 0.27))
-	_box(self, Vector3(13, 0.9, 0.8), Vector3(0, 0.45, -1.6), sand)
-	_box(self, Vector3(13, 0.35, 0.6), Vector3(0, 1.05, -1.6), _mat(Color(0.4, 0.33, 0.23)))
-	var crate := _mat(Color(0.35, 0.25, 0.15))
-	_box(self, Vector3(1.1, 1.1, 1.1), Vector3(-5.6, 0.55, -1.2), crate)
-	_box(self, Vector3(0.9, 0.9, 0.9), Vector3(5.7, 0.45, -1.3), crate)
-
-
-# ---------------------------------------------------------------- ガンナー（背後視点用）
-func _build_gunner() -> void:
-	_gunner = Node3D.new()
+	_bg_far = BgFar.new()
+	add_child(_bg_far)
+	_bg_ground = BgGround.new()
+	add_child(_bg_ground)
+	_cover = CoverArt.new()
+	_cover.position = Vector2(640, 668)
+	add_child(_cover)
+	_gunner = GunnerArt.new()
+	_gunner.position = Vector2(640, 662)
 	add_child(_gunner)
-	var uniform := _mat(Color(0.13, 0.42, 0.48))
-	var dark := _mat(Color(0.08, 0.2, 0.24))
-	var skin := _mat(Color(0.95, 0.8, 0.68))
-	var hair := _mat(Color(0.32, 0.18, 0.1))
-	var gun := _mat(Color(0.1, 0.1, 0.12), Color(0, 0, 0), 0.0, 0.5)
-	# 脚（土嚢に隠れ気味）・胴・頭
-	_box(_gunner, Vector3(0.2, 0.55, 0.24), Vector3(-0.16, 0.28, 0.02), dark)
-	_box(_gunner, Vector3(0.2, 0.55, 0.24), Vector3(0.16, 0.28, 0.02), dark)
-	_box(_gunner, Vector3(0.62, 0.78, 0.34), Vector3(0, 1.12, 0), uniform)
-	_box(_gunner, Vector3(0.5, 0.55, 0.14), Vector3(0, 1.2, 0.24), dark) # バックパック（背中側）
-	_box(_gunner, Vector3(0.34, 0.36, 0.34), Vector3(0, 1.72, 0), skin)
-	_box(_gunner, Vector3(0.38, 0.52, 0.13), Vector3(0, 1.62, 0.2), hair) # 後ろ髪
-	_box(_gunner, Vector3(0.16, 0.55, 0.16), Vector3(0.12, 1.28, 0.26), hair) # ポニーテール
-	_box(_gunner, Vector3(0.4, 0.14, 0.4), Vector3(0, 1.94, 0), dark) # ヘルメット
-	_box(_gunner, Vector3(0.44, 0.05, 0.44), Vector3(0, 1.88, 0), dark)
-	# 腕（ライフルへ）
-	var arm_l := _box(_gunner, Vector3(0.14, 0.14, 0.62), Vector3(-0.3, 1.32, -0.3), uniform)
-	arm_l.rotation_degrees = Vector3(0, 12, 0)
-	var arm_r := _box(_gunner, Vector3(0.14, 0.14, 0.55), Vector3(0.3, 1.3, -0.24), uniform)
-	arm_r.rotation_degrees = Vector3(0, -10, 0)
-	# ライフル（前方 -Z へ）
-	_box(_gunner, Vector3(0.09, 0.13, 1.55), Vector3(0.05, 1.38, -0.85), gun)
-	_box(_gunner, Vector3(0.06, 0.1, 0.34), Vector3(0.05, 1.52, -0.75), gun) # スコープ
-	_box(_gunner, Vector3(0.12, 0.22, 0.3), Vector3(0.05, 1.24, -0.35), gun) # マガジン
-	_muzzle = _box(_gunner, Vector3(0.16, 0.16, 0.16), Vector3(0.05, 1.38, -1.68),
-		_mat(Color(1, 0.8, 0.3), Color(1, 0.7, 0.2), 3.0))
-	_muzzle.visible = false
+	_cam = Camera2D.new()
+	_cam.position = CENTER
+	add_child(_cam)
+	_cam.make_current()
 
-	# 一人称用ビューモデル（ライフルだけ）
-	_view_rifle = Node3D.new()
-	add_child(_view_rifle)
-	_box(_view_rifle, Vector3(0.09, 0.13, 1.3), Vector3(0, 0, -0.5), gun)
-	_box(_view_rifle, Vector3(0.06, 0.1, 0.3), Vector3(0, 0.12, -0.45), gun)
-	_view_rifle.visible = false
+
+func _gunner_pos() -> Vector2:
+	return Vector2(640 + _gunner_off, 662)
 
 
 # ---------------------------------------------------------------- HUD
@@ -232,16 +444,15 @@ func _build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.add_child(root)
 
-	# 被ダメージ表示
 	_flash = ColorRect.new()
 	_flash.color = Color(1, 0.15, 0.1, 0)
 	_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_flash)
 
-	# スコープ覗き込み（照準中だけ表示する四方の黒帯）
+	# スコープの四方黒帯（照準中のみ）
 	var scope_col := Color(0, 0, 0, 0.62)
-	for spec in [[0, 0, 1, 0.26], [0, 0.74, 1, 1], [0, 0.26, 0.26, 0.74], [0.74, 0.26, 1, 0.74]]:
+	for spec in [[0, 0, 1, 0.2], [0, 0.8, 1, 1], [0, 0.2, 0.19, 0.8], [0.81, 0.2, 1, 0.8]]:
 		var r := ColorRect.new()
 		r.color = scope_col
 		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -249,6 +460,13 @@ func _build_hud() -> void:
 		r.visible = false
 		root.add_child(r)
 		_scope_parts.append(r)
+	_scope_ring = ScopeRingArt.new()
+	_scope_ring.visible = false
+	_hud.add_child(_scope_ring)
+	_rifle_view = RifleViewArt.new()
+	_rifle_view.position = Vector2(830, 470)
+	_rifle_view.visible = false
+	_hud.add_child(_rifle_view)
 	_crosshair = _mk_label(root, "＋", 46, Color(0.45, 1.0, 0.95))
 	_place(_crosshair, 0.5, 0.5, 0.5, 0.5, -30, -36, 30, 36)
 	_crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -289,7 +507,6 @@ func _build_hud() -> void:
 	_help_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_help_label.text = "タッチ/ドラッグで照準移動・ボタンで操作" if _touch_mode else "A/D:移動　右クリック長押し or Space:照準　クリック:射撃　R:リロード　照準中はマウスで狙う"
 
-	# 移動ボタン（左下）
 	var bl := _mk_button(root, "◀")
 	_place(bl, 0, 1, 0, 1, 24, -96, 104, -24)
 	bl.button_down.connect(func() -> void: _btn_left = true)
@@ -298,13 +515,12 @@ func _build_hud() -> void:
 	_place(br, 0, 1, 0, 1, 116, -96, 196, -24)
 	br.button_down.connect(func() -> void: _btn_right = true)
 	br.button_up.connect(func() -> void: _btn_right = false)
-	# アクションボタン（右下）
 	_aim_btn = _mk_button(root, "照準")
 	_place(_aim_btn, 1, 1, 1, 1, -392, -96, -272, -24)
 	_aim_btn.pressed.connect(func() -> void: set_aim(not _aiming))
 	var shoot := _mk_button(root, "射撃")
 	_place(shoot, 1, 1, 1, 1, -260, -96, -148, -24)
-	shoot.pressed.connect(fire)
+	shoot.pressed.connect(func() -> void: fire())
 	var rel := _mk_button(root, "装填")
 	_place(rel, 1, 1, 1, 1, -136, -96, -24, -24)
 	rel.pressed.connect(start_reload)
@@ -330,68 +546,58 @@ func _show_banner(text: String) -> void:
 	tw.tween_property(_banner, "modulate:a", 0.0, 0.6)
 
 
-# ---------------------------------------------------------------- 敵
+# ---------------------------------------------------------------- 敵（2D）
+func _enemy_pos(e: Dictionary) -> Vector2:
+	var d: float = e["depth"]
+	var x := 640.0 + float(e["lane"]) * lerpf(0.3, 1.0, d)
+	var y := lerpf(330.0, 552.0, pow(d, 1.25))
+	return Vector2(x, y)
+
+
 func _spawn_enemy() -> void:
 	var spec: Dictionary = WAVES[_wave]
-	var body := StaticBody3D.new()
-	body.collision_layer = 2
-	body.collision_mask = 0
-	body.position = Vector3(LANES[randi() % LANES.size()], 0, -46)
-	add_child(body)
-	var hull := _mat(Color(0.24, 0.26, 0.33), Color(0, 0, 0), 0.0, 0.55)
-	var dark := _mat(Color(0.12, 0.13, 0.17), Color(0, 0, 0), 0.0, 0.4)
-	_box(body, Vector3(0.95, 1.15, 0.55), Vector3(0, 1.05, 0), hull)
-	_box(body, Vector3(0.42, 0.42, 0.1), Vector3(0, 1.12, -0.3),
-		_mat(Color(0.5, 0.2, 0.05), Color(1, 0.45, 0.1), 1.6)) # コア
-	_box(body, Vector3(0.5, 0.42, 0.5), Vector3(0, 1.86, 0), dark)
-	_box(body, Vector3(0.34, 0.09, 0.05), Vector3(0, 1.88, -0.26),
-		_mat(Color(0.4, 0.05, 0.05), Color(1, 0.15, 0.15), 2.2)) # 目
-	_box(body, Vector3(0.16, 0.7, 0.16), Vector3(-0.58, 1.0, 0), dark)
-	_box(body, Vector3(0.16, 0.7, 0.16), Vector3(0.58, 1.0, 0), dark)
-	_box(body, Vector3(0.2, 0.5, 0.2), Vector3(-0.25, 0.25, 0), dark)
-	_box(body, Vector3(0.2, 0.5, 0.2), Vector3(0.25, 0.25, 0), dark)
-	_box(body, Vector3(0.04, 0.4, 0.04), Vector3(0.2, 2.25, 0), dark)
-	_box(body, Vector3(0.1, 0.1, 0.1), Vector3(0.2, 2.48, 0),
-		_mat(Color(0.4, 0.05, 0.05), Color(1, 0.2, 0.2), 2.0))
-	# HPバー
-	_box(body, Vector3(0.92, 0.1, 0.02), Vector3(0, 2.42, 0), _mat(Color(0, 0, 0)))
-	var bar := _box(body, Vector3(0.86, 0.06, 0.03), Vector3(0, 2.42, -0.01),
-		_mat(Color(0.2, 0.5, 0.2), Color(0.3, 1, 0.4), 1.2))
-	var shape := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = Vector3(1.15, 2.3, 0.75)
-	shape.shape = bs
-	shape.position = Vector3(0, 1.15, 0)
-	body.add_child(shape)
+	var art := EnemyArt.new()
+	art.phase = randf() * 6.28
+	add_child(art)
+	move_child(art, 2) # 背景より前・カバーの後ろ側に保つ
 	_enemies.append({
-		"node": body, "hp": int(spec["hp"]), "max_hp": int(spec["hp"]),
+		"node": art, "hp": int(spec["hp"]), "max_hp": int(spec["hp"]),
 		"speed": float(spec["speed"]) * randf_range(0.9, 1.1),
 		"shoot_t": randf_range(1.2, 2.4), "shoot_iv": float(spec["shoot"]),
-		"bar": bar, "phase": randf() * 6.28,
+		"lane": LANE_OFF[randi() % LANE_OFF.size()], "depth": 0.0, "flash": 0.0,
 	})
 	_spawn_left -= 1
 
 
 func _kill_enemy(e: Dictionary) -> void:
 	_score += 100
-	_spawn_spark(e["node"].global_position + Vector3(0, 1.2, 0), 1.6, Color(1, 0.55, 0.2))
-	e["node"].queue_free()
+	_spawn_spark(_enemy_pos(e) + Vector2(0, -90 * _enemy_scale(e)), 1.7, Color(1, 0.55, 0.2))
+	(e["node"] as Node).queue_free()
 	_enemies.erase(e)
 	_update_hud()
 
 
-func _spawn_spark(pos: Vector3, scale_f: float, col: Color) -> void:
-	var s := _box(self, Vector3.ONE * 0.3 * scale_f, pos,
-		_mat(col, col, 2.5))
-	_sparks.append({"node": s, "t": 0.28})
+func _enemy_scale(e: Dictionary) -> float:
+	return lerpf(0.38, 1.12, float(e["depth"]))
+
+
+func _spawn_spark(pos: Vector2, big: float, col: Color) -> void:
+	var s := SparkArt.new()
+	s.position = pos
+	s.big = big
+	s.col = col
+	add_child(s)
+	_sparks.append({"node": s, "t": 0.3})
 
 
 func _enemy_fire(e: Dictionary) -> void:
-	var from: Vector3 = e["node"].global_position + Vector3(0, 1.1, 0.4)
-	var ball := _box(self, Vector3(0.16, 0.16, 0.16), from,
-		_mat(Color(0.5, 0.08, 0.08), Color(1, 0.2, 0.2), 2.6))
-	var dir := Vector3(_gunner_x - from.x, 0, -from.z).normalized()
-	_shots.append({"node": ball, "vel": dir * 17.0})
+	var from := _enemy_pos(e) + Vector2(0, -80 * _enemy_scale(e))
+	var ball := ShotArt.new()
+	ball.position = from
+	add_child(ball)
+	var target := _gunner_pos() + Vector2(0, -60)
+	_shots.append({"node": ball, "from": from, "to": target, "t": 0.0,
+		"dur": from.distance_to(target) / 460.0})
 
 
 # ---------------------------------------------------------------- 公開API（テスト用含む）
@@ -404,21 +610,31 @@ func set_aim(on: bool) -> void:
 		return
 	_aiming = on
 	_crosshair.visible = on
+	_scope_ring.visible = on
+	_rifle_view.visible = on
 	for r in _scope_parts:
 		r.visible = on
 	_aim_btn.text = "照準解除" if on else "照準"
 	if not on:
 		_aim = Vector2.ZERO
+		_aim_override = Vector2.INF
 
 
-## 指定したワールド座標へ照準を合わせる（シミュレーション用）
-func debug_aim_at(pos: Vector3) -> void:
-	var head := Vector3(_gunner_x, 1.55, 0.6)
-	var t: float = (head.z - pos.z) / 30.6
-	if t <= 0.05:
-		return
-	_aim.x = clampf((pos.x - head.x) / (18.0 * t), -1.0, 1.0)
-	_aim.y = clampf((pos.y - head.y) / (9.0 * t), -1.0, 1.0)
+## 照準の中心にするワールド座標（テスト用）
+func debug_aim_at(pos: Vector2) -> void:
+	_aim_override = pos
+	_aim = Vector2.ZERO
+
+
+## 現在のクロスヘアが指すワールド座標
+func aim_world_point() -> Vector2:
+	if _aim_override != Vector2.INF:
+		return _aim_override
+	var vp := get_viewport().get_visible_rect().size
+	if vp == Vector2.ZERO:
+		vp = VIEW
+	var screen := vp * 0.5 + _aim * vp * 0.38
+	return get_viewport().get_canvas_transform().affine_inverse() * screen
 
 
 func start_reload() -> void:
@@ -430,6 +646,14 @@ func start_reload() -> void:
 
 
 func fire() -> void:
+	if _aiming:
+		_fire_at(aim_world_point(), 2)
+	else:
+		_fire_at(Vector2(640 + _gunner_off * 0.45, 330) + Vector2(randf_range(-70, 70), randf_range(-45, 45)), 1)
+
+
+## 任意のワールド座標へ撃つ（クリック射撃からも使う）
+func _fire_at(point: Vector2, dmg: int) -> void:
 	if _finished or _reloading or _fire_cd > 0.0:
 		return
 	if _ammo <= 0:
@@ -437,28 +661,23 @@ func fire() -> void:
 		return
 	_ammo -= 1
 	_fire_cd = 0.55 if _aiming else 0.3
-	_muzzle_t = 0.06
-	_muzzle.visible = true
-	var origin := _cam.global_position
-	var dir := -_cam.global_transform.basis.z
-	if not _aiming:
-		var right := _cam.global_transform.basis.x
-		var up := _cam.global_transform.basis.y
-		dir = (dir + right * randf_range(-0.045, 0.045) + up * randf_range(-0.03, 0.03)).normalized()
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 140.0, 2)
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if not hit.is_empty():
-		for e in _enemies.duplicate():
-			if e["node"] == hit["collider"]:
-				e["hp"] = int(e["hp"]) - (2 if _aiming else 1)
-				_spawn_spark(hit["position"], 0.7, Color(1, 0.8, 0.3))
-				if int(e["hp"]) <= 0:
-					_kill_enemy(e)
-				else:
-					var frac: float = float(e["hp"]) / float(e["max_hp"])
-					e["bar"].scale.x = frac
-					e["bar"].position.x = -0.43 * (1.0 - frac)
-				break
+	_recoil = 1.0
+	_flash_t = 0.07
+	# 最も手前（depth最大）で範囲内に入った敵を優先
+	var best: Dictionary = {}
+	for e in _enemies:
+		var sc := _enemy_scale(e)
+		var c := _enemy_pos(e) + Vector2(0, -85 * sc)
+		var half := Vector2(56 * sc, 88 * sc)
+		if absf(point.x - c.x) <= half.x and absf(point.y - c.y) <= half.y:
+			if best.is_empty() or float(e["depth"]) > float(best["depth"]):
+				best = e
+	if not best.is_empty():
+		best["hp"] = int(best["hp"]) - dmg
+		best["flash"] = 1.0
+		_spawn_spark(point, 0.8, Color(1, 0.8, 0.3))
+		if int(best["hp"]) <= 0:
+			_kill_enemy(best)
 	_update_hud()
 
 
@@ -493,16 +712,21 @@ func _input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			set_aim(mb.pressed)
-		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and _aiming:
-			fire()
+		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			_aim_override = Vector2.INF
+			if _aiming:
+				_fire_at(aim_world_point(), 2)
+			else:
+				_fire_at(get_global_mouse_position() + Vector2(randf_range(-26, 26), randf_range(-18, 18)), 1)
 	elif event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
 			_touch_mode = true
 	elif event is InputEventScreenDrag and _aiming:
 		var sd := event as InputEventScreenDrag
+		_aim_override = Vector2.INF
 		_aim.x = clampf(_aim.x + sd.relative.x * 0.0035, -1.0, 1.0)
-		_aim.y = clampf(_aim.y - sd.relative.y * 0.0035, -1.0, 1.0)
+		_aim.y = clampf(_aim.y + sd.relative.y * 0.0035, -1.0, 1.0)
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
@@ -519,10 +743,9 @@ func _process(delta: float) -> void:
 	_time += delta
 	if _fire_cd > 0.0:
 		_fire_cd -= delta
-	if _muzzle_t > 0.0:
-		_muzzle_t -= delta
-		if _muzzle_t <= 0.0:
-			_muzzle.visible = false
+	_recoil = maxf(0.0, _recoil - delta * 6.0)
+	if _flash_t > 0.0:
+		_flash_t -= delta
 	if _flash.color.a > 0.0:
 		_flash.color.a = maxf(0.0, _flash.color.a - delta * 1.4)
 	if _reloading:
@@ -531,6 +754,29 @@ func _process(delta: float) -> void:
 			_reloading = false
 			_ammo = MAG
 			_update_hud()
+
+	# 背景アニメーション（パララックス＋ゆらぎ）
+	_bg_far.t = _time
+	_bg_far.position.x = (_cam.position.x - CENTER.x) * 0.4 + sin(_time * 0.12) * 5.0
+	_bg_far.queue_redraw()
+	_bg_ground.t = _time
+	_bg_ground.position.x = (_cam.position.x - CENTER.x) * 0.18
+	_bg_ground.queue_redraw()
+
+	# ガンナーのアニメーション（呼吸・髪揺れ・反動）
+	_gunner.visible = not _aiming
+	_gunner.position = _gunner_pos()
+	_gunner.position.y += sin(_time * 2.2) * 2.0
+	_gunner.sway = sin(_time * 1.6)
+	_gunner.breath = sin(_time * 2.2)
+	_gunner.recoil = _recoil
+	_gunner.flash = clampf(_flash_t / 0.07, 0.0, 1.0) if _flash_t > 0.0 else 0.0
+	_gunner.queue_redraw()
+	_cover.position.x = 640 + _gunner_off
+	_rifle_view.recoil = _recoil if _aiming else 0.0
+	if _aiming:
+		_rifle_view.queue_redraw()
+
 	if _finished:
 		return
 
@@ -540,39 +786,38 @@ func _process(delta: float) -> void:
 		dir -= 1
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT) or _btn_right:
 		dir += 1
-	_gunner_x = clampf(_gunner_x + dir * 6.0 * delta, -4.4, 4.4)
-	_gunner.position.x = lerpf(_gunner.position.x, _gunner_x, 1.0 - exp(-14.0 * delta))
-	_gunner.position.y = sin(_time * 2.2) * 0.02 # 呼吸っぽい微動
+	_gunner_off = clampf(_gunner_off + dir * 380.0 * delta, -300.0, 300.0)
 
 	# 照準（PCはマウス位置に追従）
-	if _aiming and not _touch_mode:
+	if _aiming and not _touch_mode and _aim_override == Vector2.INF:
 		var vp := get_viewport().get_visible_rect().size
 		var mp := get_viewport().get_mouse_position()
 		if vp.x > 0.0 and vp.y > 0.0:
-			_aim.x = clampf((mp.x / vp.x) * 2.0 - 1.0, -1.0, 1.0)
-			_aim.y = clampf(1.0 - (mp.y / vp.y) * 2.0, -1.0, 1.0)
+			_aim.x = clampf(((mp.x / vp.x) * 2.0 - 1.0) * 1.25, -1.0, 1.0)
+			_aim.y = clampf(((mp.y / vp.y) * 2.0 - 1.0) * 1.25, -1.0, 1.0)
 
-	# カメラ
-	var gx := _gunner.position.x
-	var want_pos: Vector3
-	var want_target: Vector3
-	var want_fov: float
+	# カメラ（2Dズームで一人称照準を表現）
+	var want_pos := CENTER
+	var want_zoom := 1.0
 	if _aiming:
-		want_pos = Vector3(gx, 1.55, 0.6)
-		want_target = Vector3(gx + _aim.x * 18.0, 1.55 + _aim.y * 9.0, -30.0)
-		want_fov = 26.0
-	else:
-		want_pos = Vector3(gx * 0.85, 2.7, 5.4)
-		want_target = Vector3(gx * 0.9, 1.1, -8.0)
-		want_fov = 70.0
-	_cam_pos = _cam_pos.lerp(want_pos, 1.0 - exp(-10.0 * delta))
-	_cam.global_position = _cam_pos
-	_cam.look_at(want_target, Vector3.UP)
-	_cam.fov = lerpf(_cam.fov, want_fov, 1.0 - exp(-8.0 * delta))
-	_gunner.visible = not _aiming
-	_view_rifle.visible = _aiming
-	if _aiming:
-		_view_rifle.global_transform = _cam.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.24, -0.2, -0.55))
+		if _aim_override != Vector2.INF:
+			want_pos = Vector2(clampf(_aim_override.x, 420, 860), clampf(_aim_override.y, 240, 430))
+		else:
+			want_pos = CENTER + Vector2(_aim.x * 230.0, _aim.y * 105.0 - 25.0)
+		want_zoom = 1.9
+	_zoom = lerpf(_zoom, want_zoom, 1.0 - exp(-8.0 * delta))
+	_cam.position = _cam.position.lerp(want_pos, 1.0 - exp(-10.0 * delta))
+	_cam.zoom = Vector2(_zoom, _zoom)
+	# クロスヘアとスコープリングの追従
+	var vp2 := get_viewport().get_visible_rect().size
+	if vp2 == Vector2.ZERO:
+		vp2 = VIEW
+	var ch := vp2 * 0.5 + _aim * vp2 * 0.38
+	if _aim_override != Vector2.INF:
+		ch = vp2 * 0.5
+	_crosshair.position = Vector2(-30, -36) + ch - vp2 * 0.5
+	_scope_ring.center = ch
+	_scope_ring.queue_redraw()
 
 	_update_waves(delta)
 	_update_enemies(delta)
@@ -612,27 +857,35 @@ func _start_wave(idx: int) -> void:
 
 func _update_enemies(delta: float) -> void:
 	for e in _enemies:
-		var n: Node3D = e["node"]
-		if n.position.z < -10.5:
-			n.position.z += float(e["speed"]) * delta
+		var art := e["node"] as EnemyArt
+		if float(e["depth"]) < 0.78:
+			e["depth"] = minf(0.78, float(e["depth"]) + float(e["speed"]) * 0.028 * delta)
 		else:
 			e["shoot_t"] = float(e["shoot_t"]) - delta
 			if float(e["shoot_t"]) <= 0.0:
 				e["shoot_t"] = float(e["shoot_iv"]) * randf_range(0.85, 1.2)
 				_enemy_fire(e)
-		n.position.y = sin(_time * 2.0 + float(e["phase"])) * 0.05
+		var sc := _enemy_scale(e)
+		art.position = _enemy_pos(e)
+		art.scale = Vector2(sc, sc)
+		art.t = _time
+		e["flash"] = maxf(0.0, float(e["flash"]) - delta * 5.0)
+		art.flash = float(e["flash"])
+		art.hp_frac = float(e["hp"]) / float(e["max_hp"])
+		art.queue_redraw()
 
 
 func _update_shots(delta: float) -> void:
 	for s in _shots.duplicate():
-		var n: Node3D = s["node"]
-		n.position += (s["vel"] as Vector3) * delta
-		if n.position.z > 0.4:
-			if absf(n.position.x - _gunner_x) < 0.85:
+		s["t"] = float(s["t"]) + delta / maxf(float(s["dur"]), 0.01)
+		var n := s["node"] as Node2D
+		n.position = (s["from"] as Vector2).lerp(s["to"] as Vector2, clampf(float(s["t"]), 0.0, 1.0))
+		n.position.y -= sin(clampf(float(s["t"]), 0.0, 1.0) * PI) * 26.0 # 放物線っぽく
+		if float(s["t"]) >= 1.0:
+			if absf(n.position.x - _gunner_pos().x) < 95.0:
 				_damage_player(9)
-			n.queue_free()
-			_shots.erase(s)
-		elif n.position.z > 3.0:
+			else:
+				_spawn_spark(n.position, 0.6, Color(1, 0.5, 0.2))
 			n.queue_free()
 			_shots.erase(s)
 
@@ -640,8 +893,9 @@ func _update_shots(delta: float) -> void:
 func _update_sparks(delta: float) -> void:
 	for s in _sparks.duplicate():
 		s["t"] = float(s["t"]) - delta
-		var n: Node3D = s["node"]
-		n.scale *= 1.0 + delta * 6.0
+		var n := s["node"] as SparkArt
+		n.life = clampf(float(s["t"]) / 0.3, 0.0, 1.0)
+		n.queue_redraw()
 		if float(s["t"]) <= 0.0:
 			n.queue_free()
 			_sparks.erase(s)

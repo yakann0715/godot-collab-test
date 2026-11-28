@@ -11,7 +11,7 @@ const FONT: Font = preload("res://assets/fonts/MPLUS1p-Regular.ttf")
 
 var _novel: CanvasLayer
 var _world: Node3D
-var _sniper: Node3D
+var _sniper: Node2D
 var _fade: ColorRect
 var _end_layer: CanvasLayer
 var _menu_layer: CanvasLayer
