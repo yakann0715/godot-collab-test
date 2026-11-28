@@ -61,3 +61,4 @@ AI は `PROJECT.md` を読み、役割の選択肢を提示し、役割に合っ
 - `docs/PARTNER_NOTES_TEMPLATE.md` — パートナー向け配慮メモの雛形
 - `tools/make_dummies.py` — ダミー素材の生成
 - `assets_manifest.txt` — 必要素材リスト（リソース担当の TODO）
+
