@@ -8,6 +8,7 @@ extends CharacterBody3D
 var walk_speed := 4.3
 var sprint_speed := 6.8
 var external_move := Vector2.ZERO  # スティック入力（world が毎フレーム入れる）
+var external_sprint := false  # ダッシュボタン（world のHUDが入れる）
 var flicker_target := false  # 追跡者が近いと true になり、ライトが明滅する
 
 var _gravity := 12.0
@@ -16,6 +17,7 @@ var _stamina := 1.0
 var _stamina_lock := false
 var _bob_t := 0.0
 var _light_on := true
+var _look_touch := -1
 
 var _head: Node3D
 var _camera: Camera3D
@@ -61,13 +63,18 @@ func _input(event: InputEvent) -> void:
 		rotate_y(-event.relative.x * 0.0022)
 		_pitch = clampf(_pitch - event.relative.y * 0.0022, -1.35, 1.35)
 		_head.rotation.x = _pitch
-	if event is InputEventScreenDrag:
-		# 左下のスティック付近のドラッグは視点に使わない
-		var vp := get_viewport().get_visible_rect().size
-		if not (event.position.x < 260.0 and event.position.y > vp.y - 260.0):
-			rotate_y(-event.relative.x * 0.0042)
-			_pitch = clampf(_pitch - event.relative.y * 0.0042, -1.35, 1.35)
-			_head.rotation.x = _pitch
+	if event is InputEventScreenTouch:
+		# 視点用タッチの取り合い: 画面右側で始めたタッチだけを視点に使う
+		# （左側のスティック操作と混ざらないようにする）
+		if event.pressed and _look_touch == -1:
+			if event.position.x > get_viewport().get_visible_rect().size.x * 0.35:
+				_look_touch = event.index
+		elif not event.pressed and event.index == _look_touch:
+			_look_touch = -1
+	if event is InputEventScreenDrag and event.index == _look_touch:
+		rotate_y(-event.relative.x * 0.005)
+		_pitch = clampf(_pitch - event.relative.y * 0.005, -1.35, 1.35)
+		_head.rotation.x = _pitch
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F:
 			toggle_flashlight()
@@ -97,7 +104,7 @@ func _physics_process(delta: float) -> void:
 	if input_dir.length() > 1.0:
 		input_dir = input_dir.normalized()
 	# ダッシュとスタミナ
-	var want_sprint := Input.is_physical_key_pressed(KEY_SHIFT) or external_move.length() > 0.92
+	var want_sprint := Input.is_physical_key_pressed(KEY_SHIFT) or external_sprint or external_move.length() > 0.92
 	var moving := input_dir.length() > 0.05
 	if want_sprint and moving and not _stamina_lock:
 		_stamina = maxf(_stamina - delta * 0.22, 0.0)

@@ -9,6 +9,7 @@ signal game_finished(clear: bool)
 const Player := preload("res://scripts/player.gd")
 const Chaser := preload("res://scripts/chaser.gd")
 const Joystick := preload("res://scripts/touch_joystick.gd")
+const FONT: Font = preload("res://assets/fonts/MPLUS1p-Regular.ttf")
 
 const CELL := 3.0
 const WALL_H := 3.4
@@ -213,6 +214,7 @@ func _build_exit(exit_cell: Vector2i) -> void:
 	add_child(_exit_light)
 	_exit_label = Label3D.new()
 	_exit_label.text = "EXIT"
+	_exit_label.font = FONT
 	_exit_label.font_size = 96
 	_exit_label.modulate = Color(1.0, 0.35, 0.3)
 	_exit_label.pixel_size = 0.008
@@ -253,11 +255,13 @@ func _build_hud() -> void:
 	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(cross)
 	_objective_label = Label.new()
+	_objective_label.add_theme_font_override("font", FONT)
 	_objective_label.add_theme_font_size_override("font_size", 22)
 	_objective_label.add_theme_color_override("font_color", Color(0.95, 0.93, 0.85))
 	_objective_label.position = Vector2(18, 12)
 	hud.add_child(_objective_label)
 	_msg_label = Label.new()
+	_msg_label.add_theme_font_override("font", FONT)
 	_msg_label.add_theme_font_size_override("font_size", 30)
 	_msg_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.78))
 	_msg_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -265,6 +269,7 @@ func _build_hud() -> void:
 	_msg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud.add_child(_msg_label)
 	_stamina_label = Label.new()
+	_stamina_label.add_theme_font_override("font", FONT)
 	_stamina_label.add_theme_font_size_override("font_size", 18)
 	_stamina_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
 	_stamina_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -273,7 +278,8 @@ func _build_hud() -> void:
 	_stamina_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud.add_child(_stamina_label)
 	var help := Label.new()
-	help.text = "WASD 移動 / マウス・ドラッグ 視点 / Shift ダッシュ / F ライト"
+	help.text = "左スティック: 移動　画面右側ドラッグ: 視点　（WASD / Shift / F でも操作可）"
+	help.add_theme_font_override("font", FONT)
 	help.add_theme_font_size_override("font_size", 15)
 	help.add_theme_color_override("font_color", Color(0.6, 0.63, 0.7))
 	help.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -284,18 +290,31 @@ func _build_hud() -> void:
 	# ライト切替ボタン（スマホ用）
 	var light_btn := Button.new()
 	light_btn.text = "ライト切替"
+	light_btn.add_theme_font_override("font", FONT)
 	light_btn.add_theme_font_size_override("font_size", 20)
 	light_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	light_btn.position = Vector2(-196, -84)
-	light_btn.size = Vector2(172, 56)
+	light_btn.position = Vector2(-214, -96)
+	light_btn.size = Vector2(190, 64)
 	light_btn.focus_mode = Control.FOCUS_NONE
 	light_btn.pressed.connect(func() -> void: _player.toggle_flashlight())
 	hud.add_child(light_btn)
+	# ダッシュボタン（スマホ用・押している間だけダッシュ）
+	var sprint_btn := Button.new()
+	sprint_btn.text = "ダッシュ"
+	sprint_btn.add_theme_font_override("font", FONT)
+	sprint_btn.add_theme_font_size_override("font_size", 20)
+	sprint_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	sprint_btn.position = Vector2(-214, -176)
+	sprint_btn.size = Vector2(190, 64)
+	sprint_btn.focus_mode = Control.FOCUS_NONE
+	sprint_btn.button_down.connect(func() -> void: _player.external_sprint = true)
+	sprint_btn.button_up.connect(func() -> void: _player.external_sprint = false)
+	hud.add_child(sprint_btn)
 	# バーチャルスティック（スマホ用）
 	_joystick = Joystick.new()
 	_joystick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_joystick.position = Vector2(24, -204)
-	_joystick.size = Vector2(180, 180)
+	_joystick.position = Vector2(28, -232)
+	_joystick.size = Vector2(204, 204)
 	hud.add_child(_joystick)
 
 

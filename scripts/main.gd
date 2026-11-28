@@ -5,8 +5,9 @@ extends Node
 
 const NovelIntro := preload("res://scripts/novel_intro.gd")
 const GameWorld := preload("res://scripts/game_world.gd")
+const FONT: Font = preload("res://assets/fonts/MPLUS1p-Regular.ttf")
 
-var _novel: Control
+var _novel: CanvasLayer
 var _world: Node3D
 var _fade: ColorRect
 var _end_layer: CanvasLayer
@@ -54,6 +55,7 @@ func _on_game_finished(clear: bool) -> void:
 
 	var title := Label.new()
 	title.text = "脱出成功！" if clear else "つかまった……"
+	title.add_theme_font_override("font", FONT)
 	title.add_theme_font_size_override("font_size", 56)
 	title.add_theme_color_override("font_color", Color(0.6, 1.0, 0.75) if clear else Color(1.0, 0.35, 0.3))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -64,6 +66,7 @@ func _on_game_finished(clear: bool) -> void:
 
 	var body := Label.new()
 	body.text = "鍵を開け、夜明け前の通りに飛び出した。\n背後で、引っかく音が遠ざかっていく――。" if clear else "暗闇に、手が届いた。\nもう一度、鍵を見つけて出口を目指そう。"
+	body.add_theme_font_override("font", FONT)
 	body.add_theme_font_size_override("font_size", 24)
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.set_anchors_preset(Control.PRESET_CENTER)
@@ -73,6 +76,7 @@ func _on_game_finished(clear: bool) -> void:
 
 	var retry := Button.new()
 	retry.text = "もう一度遊ぶ"
+	retry.add_theme_font_override("font", FONT)
 	retry.add_theme_font_size_override("font_size", 26)
 	retry.set_anchors_preset(Control.PRESET_CENTER)
 	retry.position = Vector2(-110, 110)

@@ -1,10 +1,12 @@
-extends Control
-## ノベル形式の導入（変更メモ: 新規作成）。
+extends CanvasLayer
+## ノベル形式の導入（変更メモ: 新規作成。レイアウト不具合の修正で CanvasLayer 化）。
 ## 真っ暗な画面にセリフを1行ずつ表示し、クリック/タップ/スペースで進む。
 ## 文字はタイプライター式に少しずつ出す。怖い場面では画面を小さく揺らす。
 ## 終わると finished シグナルを出し、main.gd が3Dパートへ切り替える。
 
 signal finished
+
+const FONT: Font = preload("res://assets/fonts/MPLUS1p-Regular.ttf")
 
 const LINES: Array = [
 	["", "目が覚めた。……真っ暗だ。ここは、学校？　帰り道で気を失ったような気がする。"],
@@ -28,33 +30,38 @@ var _bg: ColorRect
 var _name_label: Label
 var _text_label: Label
 var _next_button: Button
+var _root: Control
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
 	_bg = ColorRect.new()
 	_bg.color = Color(0.015, 0.015, 0.03, 1)
 	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(_bg)
+	_root.add_child(_bg)
 	# 中央にうっすら見えるドアのシルエット（ダミー素材のみで表現）
 	var door:= ColorRect.new()
 	door.color = Color(0.10, 0.11, 0.14, 1)
 	door.set_anchors_preset(Control.PRESET_CENTER)
 	door.position = Vector2(-90, -300)
 	door.size = Vector2(180, 420)
-	add_child(door)
+	_root.add_child(door)
 	var door_light:= ColorRect.new()
 	door_light.color = Color(0.45, 0.48, 0.55, 0.35)
 	door_light.set_anchors_preset(Control.PRESET_CENTER)
 	door_light.position = Vector2(-2, -300)
 	door_light.size = Vector2(4, 420)
-	add_child(door_light)
+	_root.add_child(door_light)
 	var title:= Label.new()
 	title.text = "序章 ― 暗闇の目覚め"
+	title.add_theme_font_override("font", FONT)
 	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
 	title.position = Vector2(28, 20)
-	add_child(title)
+	_root.add_child(title)
 	# セリフ枠
 	var panel:= Panel.new()
 	panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -62,13 +69,15 @@ func _ready() -> void:
 	panel.offset_left = 16
 	panel.offset_right = -16
 	panel.offset_bottom = -16
-	add_child(panel)
+	_root.add_child(panel)
 	_name_label = Label.new()
+	_name_label.add_theme_font_override("font", FONT)
 	_name_label.add_theme_font_size_override("font_size", 24)
 	_name_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.55))
 	_name_label.position = Vector2(28, 14)
 	panel.add_child(_name_label)
 	_text_label = Label.new()
+	_text_label.add_theme_font_override("font", FONT)
 	_text_label.add_theme_font_size_override("font_size", 26)
 	_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text_label.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -79,6 +88,7 @@ func _ready() -> void:
 	panel.add_child(_text_label)
 	_next_button = Button.new()
 	_next_button.text = "進む"
+	_next_button.add_theme_font_override("font", FONT)
 	_next_button.add_theme_font_size_override("font_size", 24)
 	_next_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_next_button.position = Vector2(-140, -64)
@@ -88,13 +98,14 @@ func _ready() -> void:
 	panel.add_child(_next_button)
 	var hint:= Label.new()
 	hint.text = "クリック / タップ / スペースでも進めます"
+	hint.add_theme_font_override("font", FONT)
 	hint.add_theme_font_size_override("font_size", 16)
 	hint.add_theme_color_override("font_color", Color(0.55, 0.58, 0.65))
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	hint.position = Vector2(-360, -28)
 	hint.size = Vector2(344, 24)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	add_child(hint)
+	_root.add_child(hint)
 	_show_line()
 
 
