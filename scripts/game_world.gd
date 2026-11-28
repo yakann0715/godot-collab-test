@@ -54,6 +54,9 @@ var _ceil_lights: Array[OmniLight3D] = []
 var _touch_mode := false
 var _joy_touch := -1  # 移動スティックに割り当てたタッチ番号
 var _look_touch := -1  # 視点に割り当てたタッチ番号
+var _debug := false  # 入力診断表示（一時停止メニューで切替）
+var _debug_label: Label
+var _ev_log: Array[String] = []
 var _help_label: Label
 var _pc_prompt: Label
 var _light_btn: Button
@@ -338,6 +341,19 @@ func _build_hud() -> void:
 	_joystick.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_joystick.anchor_right = 0.4
 	hud.add_child(_joystick)
+	# 入力診断ラベル（通常は非表示。一時停止メニューのボタンで表示）
+	_debug_label = Label.new()
+	_debug_label.add_theme_font_override("font", FONT)
+	_debug_label.add_theme_font_size_override("font_size", 15)
+	_debug_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.65))
+	_debug_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_debug_label.offset_left = 12
+	_debug_label.offset_top = 118
+	_debug_label.offset_right = -12
+	_debug_label.offset_bottom = 190
+	_debug_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_debug_label.visible = false
+	hud.add_child(_debug_label)
 	# 一時停止ボタン（右上・両対応）
 	_pause_btn = Button.new()
 	_pause_btn.text = "一時停止"
@@ -377,6 +393,9 @@ func _process(delta: float) -> void:
 	if _finished or get_tree().paused:
 		return
 	_pc_prompt.visible = not _touch_mode and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	if _debug:
+		_debug_label.text = "診断 joy指=%d look指=%d スティック=(%.2f,%.2f)\n入力履歴: %s" % [
+			_joy_touch, _look_touch, _joystick.value.x, _joystick.value.y, " ".join(_ev_log)]
 	_elapsed += delta
 	_player.external_move = _joystick.value
 	# 開始6秒後に追跡者が動き出す
@@ -472,6 +491,7 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and not _touch_mode:
 			_touch_mode = true
 			_apply_touch_mode()
+		_log_ev(("P" if event.pressed else "R") + str(event.index) + "@" + str(Vector2i(event.position)))
 		if get_tree().paused or _finished:
 			return
 		if event.pressed:
@@ -490,12 +510,27 @@ func _input(event: InputEvent) -> void:
 			elif event.index == _look_touch:
 				_look_touch = -1
 	elif event is InputEventScreenDrag:
+		_log_ev("D" + str(event.index))
 		if get_tree().paused or _finished:
 			return
 		if event.index == _joy_touch:
 			_joystick.drag_to(event.position)
 		elif event.index == _look_touch:
 			_player.apply_look(event.relative, 0.005)
+		elif _joy_touch == -1 and event.position.x < get_viewport().get_visible_rect().size.x * 0.4:
+			# 押下を取りこぼした指はドラッグから割り当て直す（実機対策）
+			_joy_touch = event.index
+			_joystick.press_at(event.position)
+		elif _look_touch == -1 and event.position.x >= get_viewport().get_visible_rect().size.x * 0.4 and not _is_on_hud_button(event.position):
+			_look_touch = event.index
+			_player.apply_look(event.relative, 0.005)
+
+
+## 診断用: 直近の入力イベントを短く記録する
+func _log_ev(s: String) -> void:
+	_ev_log.append(s)
+	while _ev_log.size() > 14:
+		_ev_log.pop_front()
 
 
 ## ボタンの上のタッチはボタン操作として扱い、移動・視点に割り当てない
@@ -591,3 +626,17 @@ func _build_pause() -> void:
 		_sens_label.text = "視点の速さ ×%.1f" % v
 	)
 	_pause_layer.add_child(slider)
+	var dbg := Button.new()
+	dbg.text = "入力デバッグ表示: OFF"
+	dbg.add_theme_font_override("font", FONT)
+	dbg.add_theme_font_size_override("font_size", 20)
+	dbg.set_anchors_preset(Control.PRESET_CENTER)
+	dbg.position = Vector2(-160, 150)
+	dbg.size = Vector2(320, 48)
+	dbg.focus_mode = Control.FOCUS_NONE
+	dbg.pressed.connect(func() -> void:
+		_debug = not _debug
+		_debug_label.visible = _debug
+		dbg.text = "入力デバッグ表示: ON" if _debug else "入力デバッグ表示: OFF"
+	)
+	_pause_layer.add_child(dbg)
