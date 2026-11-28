@@ -10,7 +10,7 @@ const Player := preload("res://scripts/player.gd")
 const Chaser := preload("res://scripts/chaser.gd")
 const Joystick := preload("res://scripts/touch_joystick.gd")
 const FONT: Font = preload("res://assets/fonts/MPLUS1p-Regular.ttf")
-const LookArea := preload("res://scripts/look_area.gd")
+const SensSlider := preload("res://scripts/sens_slider.gd")
 
 const CELL := 3.0
 const WALL_H := 3.4
@@ -52,6 +52,8 @@ var _flicker_t := 0.0
 var _ceil_lights: Array[OmniLight3D] = []
 
 var _touch_mode := false
+var _joy_touch := -1  # 移動スティックに割り当てたタッチ番号
+var _look_touch := -1  # 視点に割り当てたタッチ番号
 var _help_label: Label
 var _pc_prompt: Label
 var _light_btn: Button
@@ -268,12 +270,6 @@ func _build_hud() -> void:
 	cross.size = Vector2(6, 6)
 	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(cross)
-	# 視点専用タッチエリア（画面右側65%。ボタン類より先に置くのでボタンが優先される）
-	var look_area: Control = LookArea.new()
-	look_area.set_anchors_preset(Control.PRESET_FULL_RECT)
-	look_area.anchor_left = 0.4
-	look_area.look_dragged.connect(func(rel: Vector2) -> void: _player.apply_look(rel, 0.005))
-	hud.add_child(look_area)
 	_objective_label = Label.new()
 	_objective_label.add_theme_font_override("font", FONT)
 	_objective_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -456,19 +452,58 @@ func _finish(clear: bool) -> void:
 	if _finished:
 		return
 	_finished = true
+	_joy_touch = -1
+	_look_touch = -1
+	_joystick.release_touch()
 	_chaser.active = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	game_finished.emit(clear)
 
 
-## タッチされたらタッチ用表示に切り替える。Pキーで一時停止の切り替え
+## 入力の振り分け。タッチは指ごとに役割（移動／視点）を割り当てて一元管理する
+## （Control の _gui_input では二本指の同時ドラッグを受けられないため）。
+## Pキーで一時停止の切り替え。タッチされたらタッチ用表示に切り替える
 func _input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch and event.pressed and not _touch_mode:
-		_touch_mode = true
-		_apply_touch_mode()
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_P:
 		if not _finished:
 			set_pause(not get_tree().paused)
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed and not _touch_mode:
+			_touch_mode = true
+			_apply_touch_mode()
+		if get_tree().paused or _finished:
+			return
+		if event.pressed:
+			if _is_on_hud_button(event.position):
+				return
+			var border := get_viewport().get_visible_rect().size.x * 0.4
+			if event.position.x < border and _joy_touch == -1:
+				_joy_touch = event.index
+				_joystick.press_at(event.position)
+			elif event.position.x >= border and _look_touch == -1:
+				_look_touch = event.index
+		else:
+			if event.index == _joy_touch:
+				_joy_touch = -1
+				_joystick.release_touch()
+			elif event.index == _look_touch:
+				_look_touch = -1
+	elif event is InputEventScreenDrag:
+		if get_tree().paused or _finished:
+			return
+		if event.index == _joy_touch:
+			_joystick.drag_to(event.position)
+		elif event.index == _look_touch:
+			_player.apply_look(event.relative, 0.005)
+
+
+## ボタンの上のタッチはボタン操作として扱い、移動・視点に割り当てない
+func _is_on_hud_button(pos: Vector2) -> bool:
+	for b in [_sprint_btn, _light_btn, _pause_btn]:
+		if b != null and b.visible and b.get_global_rect().has_point(pos):
+			return true
+	return false
 
 
 ## スマホ/パソコンでHUDの出し分けをする
@@ -484,6 +519,10 @@ func _apply_touch_mode() -> void:
 
 
 func set_pause(v: bool) -> void:
+	if v:
+		_joy_touch = -1
+		_look_touch = -1
+		_joystick.release_touch()
 	get_tree().paused = v
 	_pause_layer.visible = v
 	if v:
@@ -542,14 +581,10 @@ func _build_pause() -> void:
 	_sens_label.size = Vector2(320, 32)
 	_sens_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_layer.add_child(_sens_label)
-	var slider := HSlider.new()
-	slider.min_value = 0.5
-	slider.max_value = 2.0
-	slider.step = 0.1
-	slider.value = 1.0
+	var slider: Control = SensSlider.new()
 	slider.set_anchors_preset(Control.PRESET_CENTER)
-	slider.position = Vector2(-160, 92)
-	slider.size = Vector2(320, 32)
+	slider.position = Vector2(-160, 86)
+	slider.size = Vector2(320, 44)
 	slider.focus_mode = Control.FOCUS_NONE
 	slider.value_changed.connect(func(v: float) -> void:
 		_player.look_scale = v

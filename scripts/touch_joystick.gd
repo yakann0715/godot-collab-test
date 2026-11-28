@@ -1,20 +1,18 @@
 extends Control
-## フローティングスティック（変更メモ: 固定式から作り直し）。
-## 画面左側のゾーン全体が受け口。触れた場所にスティックの土台が出て、
-## そのまま倒すと移動、離すと消える（土台は左下の定位置に薄く残る）。
-## 固定式より親指の自然な位置に合うので、スマホで操作しやすい。
+## フローティングスティックの見た目と値の管理（変更メモ: 入力方式を変更）。
+## タッチの振り分けは game_world が一元管理する（Control の _gui_input では
+## 二本指の同時ドラッグを正しく受けられないため）。ここは座標を受けて
+## 土台とノブを描き、value を更新するだけ。
 
 var value := Vector2.ZERO
 
-var _touch_index := -1
-var _mouse_drag := false
 var _active := false
 var _base := Vector2.ZERO
 const MAX_OFF := 52.0
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func _home() -> Vector2:
@@ -28,35 +26,18 @@ func _draw() -> void:
 	draw_circle(center + value * MAX_OFF, 30.0, Color(1, 1, 1, 0.28 if _active else 0.16))
 
 
-func _gui_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		if event.pressed and _touch_index == -1:
-			_touch_index = event.index
-			_press_at(event.position)
-		elif not event.pressed and event.index == _touch_index:
-			_touch_index = -1
-			_release()
-	elif event is InputEventScreenDrag and event.index == _touch_index:
-		_update_value(event.position)
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_mouse_drag = event.pressed
-		if event.pressed:
-			_press_at(event.position)
-		else:
-			_release()
-	elif event is InputEventMouseMotion and _mouse_drag:
-		_update_value(event.position)
-
-
-func _press_at(local_pos: Vector2) -> void:
+## 触れた場所に土台を出す（座標はこのControlのローカル座標）
+func press_at(local_pos: Vector2) -> void:
 	_active = true
 	_base = Vector2(
 		clampf(local_pos.x, 78.0, maxf(size.x - 78.0, 78.0)),
 		clampf(local_pos.y, 78.0, maxf(size.y - 78.0, 78.0)))
-	_update_value(local_pos)
+	drag_to(local_pos)
 
 
-func _update_value(local_pos: Vector2) -> void:
+func drag_to(local_pos: Vector2) -> void:
+	if not _active:
+		return
 	var diff := local_pos - _base
 	if diff.length() > MAX_OFF:
 		diff = diff.normalized() * MAX_OFF
@@ -64,7 +45,7 @@ func _update_value(local_pos: Vector2) -> void:
 	queue_redraw()
 
 
-func _release() -> void:
+func release_touch() -> void:
 	_active = false
 	value = Vector2.ZERO
 	queue_redraw()
