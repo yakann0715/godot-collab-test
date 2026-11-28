@@ -7,11 +7,15 @@ extends Node
 const NovelIntro := preload("res://scripts/novel_intro.gd")
 const GameWorld := preload("res://scripts/game_world.gd")
 const SniperGame := preload("res://scripts/sniper_game.gd")
+const FairyGame := preload("res://scripts/fairy_game.gd")
+const VampireGame := preload("res://scripts/vampire_game.gd")
 const FONT: Font = preload("res://assets/fonts/MPLUS1p-Regular.ttf")
 
 var _novel: CanvasLayer
 var _world: Node3D
 var _sniper: Node2D
+var _fairy: Node2D
+var _vampire: Node2D
 var _fade: ColorRect
 var _end_layer: CanvasLayer
 var _menu_layer: CanvasLayer
@@ -45,31 +49,36 @@ func _show_menu() -> void:
 	var title := _mk_label("ゲームセレクト", 48, Color(0.95, 0.97, 1.0))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.set_anchors_preset(Control.PRESET_CENTER)
-	title.position = Vector2(-400, -250)
+	title.position = Vector2(-400, -292)
 	title.size = Vector2(800, 70)
 	_menu_layer.add_child(title)
 
 	var sub := _mk_label("遊びたいゲームを選んでください", 22, Color(0.7, 0.78, 0.9))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.set_anchors_preset(Control.PRESET_CENTER)
-	sub.position = Vector2(-400, -175)
+	sub.position = Vector2(-400, -218)
 	sub.size = Vector2(800, 40)
 	_menu_layer.add_child(sub)
 
 	var horror := _mk_button("3Dホラー 暗闇脱出")
-	horror.position = Vector2(-290, -100)
+	horror.position = Vector2(-290, -160)
 	horror.pressed.connect(_start_horror)
 	_menu_layer.add_child(horror)
 
 	var sniper := _mk_button("ミニゲーム1　背面射撃 スナイパー作戦")
-	sniper.position = Vector2(-290, -10)
+	sniper.position = Vector2(-290, -72)
 	sniper.pressed.connect(_start_sniper)
 	_menu_layer.add_child(sniper)
 
-	var soon := _mk_button("ミニゲーム2・3　近日公開")
-	soon.position = Vector2(-290, 80)
-	soon.disabled = true
-	_menu_layer.add_child(soon)
+	var fairy := _mk_button("ミニゲーム2　妖精の空翔び")
+	fairy.position = Vector2(-290, 16)
+	fairy.pressed.connect(_start_fairy)
+	_menu_layer.add_child(fairy)
+
+	var vampire := _mk_button("ミニゲーム3　吸血鬼少女の夜宴")
+	vampire.position = Vector2(-290, 104)
+	vampire.pressed.connect(_start_vampire)
+	_menu_layer.add_child(vampire)
 
 
 func _mk_label(text: String, size: int, color: Color) -> Label:
@@ -223,3 +232,97 @@ func _on_sniper_finished(clear: bool, score: int) -> void:
 	back.size = Vector2(220, 56)
 	back.pressed.connect(func() -> void: get_tree().reload_current_scene())
 	_end_layer.add_child(back)
+
+
+# ---------------------------------------------------------------- ミニゲーム共通の結末画面
+func _show_mini_end(clear: bool, score: int, title_clear: String, title_over: String,
+		body_clear: String, body_over: String, restart: Callable) -> void:
+	_end_layer = CanvasLayer.new()
+	_end_layer.layer = 50
+	add_child(_end_layer)
+
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.82) if clear else Color(0.08, 0, 0, 0.9)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_end_layer.add_child(bg)
+
+	var title := Label.new()
+	title.text = title_clear if clear else title_over
+	title.add_theme_font_override("font", FONT)
+	title.add_theme_font_size_override("font_size", 56)
+	title.add_theme_color_override("font_color", Color(0.6, 1.0, 0.75) if clear else Color(1.0, 0.35, 0.3))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.set_anchors_preset(Control.PRESET_CENTER)
+	title.position = Vector2(-300, -150)
+	title.size = Vector2(600, 80)
+	_end_layer.add_child(title)
+
+	var body := Label.new()
+	body.text = (body_clear if clear else body_over) + "\nSCORE %d" % score
+	body.add_theme_font_override("font", FONT)
+	body.add_theme_font_size_override("font_size", 26)
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.set_anchors_preset(Control.PRESET_CENTER)
+	body.position = Vector2(-400, -50)
+	body.size = Vector2(800, 110)
+	_end_layer.add_child(body)
+
+	var retry := Button.new()
+	retry.text = "もう一度遊ぶ"
+	retry.add_theme_font_override("font", FONT)
+	retry.add_theme_font_size_override("font_size", 26)
+	retry.set_anchors_preset(Control.PRESET_CENTER)
+	retry.position = Vector2(-240, 110)
+	retry.size = Vector2(220, 56)
+	retry.pressed.connect(restart)
+	_end_layer.add_child(retry)
+
+	var back := Button.new()
+	back.text = "メニューに戻る"
+	back.add_theme_font_override("font", FONT)
+	back.add_theme_font_size_override("font_size", 26)
+	back.set_anchors_preset(Control.PRESET_CENTER)
+	back.position = Vector2(20, 110)
+	back.size = Vector2(220, 56)
+	back.pressed.connect(func() -> void: get_tree().reload_current_scene())
+	_end_layer.add_child(back)
+
+
+# ---------------------------------------------------------------- 妖精（ミニゲーム2）
+func _start_fairy() -> void:
+	_clear_menu()
+	_fairy = FairyGame.new()
+	add_child(_fairy)
+	_fairy.game_finished.connect(_on_fairy_finished)
+
+
+func _on_fairy_finished(clear: bool, score: int) -> void:
+	_show_mini_end(clear, score,
+		"ゴール到着！", "墜落……",
+		"妖精は星屑の風に乗って、花の谷へたどり着いた！",
+		"妖精の羽根は力尽きてしまった……",
+		func() -> void:
+			_end_layer.queue_free()
+			_fairy.queue_free()
+			_start_fairy()
+	)
+
+
+# ---------------------------------------------------------------- 吸血鬼（ミニゲーム3）
+func _start_vampire() -> void:
+	_clear_menu()
+	_vampire = VampireGame.new()
+	add_child(_vampire)
+	_vampire.game_finished.connect(_on_vampire_finished)
+
+
+func _on_vampire_finished(clear: bool, score: int) -> void:
+	_show_mini_end(clear, score,
+		"夜宴制覇！", "夜明け……",
+		"吸血鬼少女は全ての敵を薙ぎ払い、紅い月の下で微笑んだ。",
+		"吸血鬼少女は倒れてしまった……",
+		func() -> void:
+			_end_layer.queue_free()
+			_vampire.queue_free()
+			_start_vampire()
+	)
