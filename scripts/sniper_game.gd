@@ -353,6 +353,8 @@ var _btn_right := false
 
 var _aiming := false
 var _aim := Vector2.ZERO ## -1..1 の照準オフセット
+var _aim_drag_index := -1 ## 照準ドラッグ中の指番号
+var _aim_last := Vector2.ZERO ## 照準の指の前回位置（移動量は位置差分で自前計算する）
 var _aim_override := Vector2.INF ## テスト用: 狙うワールド座標（INF=無効）
 var _zoom := 1.0
 var _touch_mode := false
@@ -722,11 +724,24 @@ func _input(event: InputEvent) -> void:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
 			_touch_mode = true
+			_aim_drag_index = st.index
+			_aim_last = st.position
+		elif st.index == _aim_drag_index:
+			_aim_drag_index = -1
 	elif event is InputEventScreenDrag and _aiming:
 		var sd := event as InputEventScreenDrag
 		_aim_override = Vector2.INF
-		_aim.x = clampf(_aim.x + sd.relative.x * 0.0035, -1.0, 1.0)
-		_aim.y = clampf(_aim.y + sd.relative.y * 0.0035, -1.0, 1.0)
+		if sd.index != _aim_drag_index:
+			_aim_drag_index = sd.index
+			_aim_last = sd.position
+		# 移動量は sd.relative を使わず、指の現在位置と前回位置の差分で出す。
+		# Web実機では二本指のとき relative が指同士で混ざって壊れるため（ホラー側と同対策）
+		var d: Vector2 = sd.position - _aim_last
+		_aim_last = sd.position
+		if d.length() > 80.0:
+			d = d.normalized() * 80.0
+		_aim.x = clampf(_aim.x + d.x * 0.0035, -1.0, 1.0)
+		_aim.y = clampf(_aim.y + d.y * 0.0035, -1.0, 1.0)
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
