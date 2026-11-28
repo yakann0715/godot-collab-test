@@ -10,6 +10,7 @@ const Player := preload("res://scripts/player.gd")
 const Chaser := preload("res://scripts/chaser.gd")
 const Joystick := preload("res://scripts/touch_joystick.gd")
 const FONT: Font = preload("res://assets/fonts/MPLUS1p-Regular.ttf")
+const LookArea := preload("res://scripts/look_area.gd")
 
 const CELL := 3.0
 const WALL_H := 3.4
@@ -254,14 +255,22 @@ func _build_hud() -> void:
 	cross.size = Vector2(6, 6)
 	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(cross)
+	# 視点専用タッチエリア（画面右側65%。ボタン類より先に置くのでボタンが優先される）
+	var look_area: Control = LookArea.new()
+	look_area.set_anchors_preset(Control.PRESET_FULL_RECT)
+	look_area.anchor_left = 0.35
+	look_area.look_dragged.connect(func(rel: Vector2) -> void: _player.apply_look(rel, 0.005))
+	hud.add_child(look_area)
 	_objective_label = Label.new()
 	_objective_label.add_theme_font_override("font", FONT)
+	_objective_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_objective_label.add_theme_font_size_override("font_size", 22)
 	_objective_label.add_theme_color_override("font_color", Color(0.95, 0.93, 0.85))
 	_objective_label.position = Vector2(18, 12)
 	hud.add_child(_objective_label)
 	_msg_label = Label.new()
 	_msg_label.add_theme_font_override("font", FONT)
+	_msg_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_msg_label.add_theme_font_size_override("font_size", 30)
 	_msg_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.78))
 	_msg_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -270,6 +279,7 @@ func _build_hud() -> void:
 	hud.add_child(_msg_label)
 	_stamina_label = Label.new()
 	_stamina_label.add_theme_font_override("font", FONT)
+	_stamina_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stamina_label.add_theme_font_size_override("font_size", 18)
 	_stamina_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
 	_stamina_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -280,6 +290,7 @@ func _build_hud() -> void:
 	var help := Label.new()
 	help.text = "左スティック: 移動　画面右側ドラッグ: 視点　（WASD / Shift / F でも操作可）"
 	help.add_theme_font_override("font", FONT)
+	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	help.add_theme_font_size_override("font_size", 15)
 	help.add_theme_color_override("font_color", Color(0.6, 0.63, 0.7))
 	help.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -395,7 +406,7 @@ func _collect_key() -> void:
 	_exit_light.light_color = Color(0.3, 1.0, 0.55)
 	_exit_label.modulate = Color(0.45, 1.0, 0.65)
 	# 追跡者が速くなる＆まだなら動き出す
-	_chaser.speed = 4.05
+	_chaser.speed = 3.6
 	if not _chaser_on:
 		_activate_chaser()
 	show_message("出口の鍵を手に入れた！　出口へ急げ！", 3.5)

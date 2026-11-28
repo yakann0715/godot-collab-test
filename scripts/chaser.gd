@@ -7,7 +7,7 @@ extends CharacterBody3D
 signal caught
 
 var active := false
-var speed := 3.4
+var speed := 3.0
 
 var _world: Node  # game_world.gd（座標変換と経路探索を持つ）
 var _target: Node3D

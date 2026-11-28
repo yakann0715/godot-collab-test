@@ -17,7 +17,6 @@ var _stamina := 1.0
 var _stamina_lock := false
 var _bob_t := 0.0
 var _light_on := true
-var _look_touch := -1
 
 var _head: Node3D
 var _camera: Camera3D
@@ -60,21 +59,7 @@ func _input(event: InputEvent) -> void:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		rotate_y(-event.relative.x * 0.0022)
-		_pitch = clampf(_pitch - event.relative.y * 0.0022, -1.35, 1.35)
-		_head.rotation.x = _pitch
-	if event is InputEventScreenTouch:
-		# 視点用タッチの取り合い: 画面右側で始めたタッチだけを視点に使う
-		# （左側のスティック操作と混ざらないようにする）
-		if event.pressed and _look_touch == -1:
-			if event.position.x > get_viewport().get_visible_rect().size.x * 0.35:
-				_look_touch = event.index
-		elif not event.pressed and event.index == _look_touch:
-			_look_touch = -1
-	if event is InputEventScreenDrag and event.index == _look_touch:
-		rotate_y(-event.relative.x * 0.005)
-		_pitch = clampf(_pitch - event.relative.y * 0.005, -1.35, 1.35)
-		_head.rotation.x = _pitch
+		apply_look(event.relative, 0.0022)
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F:
 			toggle_flashlight()
@@ -135,6 +120,13 @@ func _physics_process(delta: float) -> void:
 		_camera.position.x = cos(_bob_t) * 0.014
 	else:
 		_camera.position = _camera.position.lerp(Vector3.ZERO, delta * 6.0)
+
+
+## 視点を動かす（マウス=player自身、タッチ=視点エリアから呼ばれる）
+func apply_look(relative: Vector2, sensitivity: float) -> void:
+	rotate_y(-relative.x * sensitivity)
+	_pitch = clampf(_pitch - relative.y * sensitivity, -1.35, 1.35)
+	_head.rotation.x = _pitch
 
 
 func toggle_flashlight() -> void:
