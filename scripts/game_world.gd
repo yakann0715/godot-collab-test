@@ -51,6 +51,15 @@ var _exit_warn := 0.0
 var _flicker_t := 0.0
 var _ceil_lights: Array[OmniLight3D] = []
 
+var _touch_mode := false
+var _help_label: Label
+var _pc_prompt: Label
+var _light_btn: Button
+var _sprint_btn: Button
+var _pause_btn: Button
+var _pause_layer: CanvasLayer
+var _sens_label: Label
+
 var _objective_label: Label
 var _msg_label: Label
 var _msg_t := 0.0
@@ -69,10 +78,14 @@ func world_to_cell(p: Vector3) -> Vector2i:
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS  # 一時停止中もPキーを受け付けるため
 	_build_environment()
 	_build_maze()
 	_build_astar()
 	_build_hud()
+	_build_pause()
+	_touch_mode = DisplayServer.is_touchscreen_available()
+	_apply_touch_mode()
 	_update_objective()
 	show_message("出口の鍵を探そう", 3.5)
 
@@ -258,7 +271,7 @@ func _build_hud() -> void:
 	# 視点専用タッチエリア（画面右側65%。ボタン類より先に置くのでボタンが優先される）
 	var look_area: Control = LookArea.new()
 	look_area.set_anchors_preset(Control.PRESET_FULL_RECT)
-	look_area.anchor_left = 0.35
+	look_area.anchor_left = 0.4
 	look_area.look_dragged.connect(func(rel: Vector2) -> void: _player.apply_look(rel, 0.005))
 	hud.add_child(look_area)
 	_objective_label = Label.new()
@@ -287,7 +300,8 @@ func _build_hud() -> void:
 	_stamina_label.offset_bottom = -46
 	_stamina_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud.add_child(_stamina_label)
-	var help := Label.new()
+	_help_label = Label.new()
+	var help := _help_label
 	help.text = "左スティック: 移動　画面右側ドラッグ: 視点　（WASD / Shift / F でも操作可）"
 	help.add_theme_font_override("font", FONT)
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -299,7 +313,8 @@ func _build_hud() -> void:
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud.add_child(help)
 	# ライト切替ボタン（スマホ用）
-	var light_btn := Button.new()
+	_light_btn = Button.new()
+	var light_btn := _light_btn
 	light_btn.text = "ライト切替"
 	light_btn.add_theme_font_override("font", FONT)
 	light_btn.add_theme_font_size_override("font_size", 20)
@@ -310,7 +325,8 @@ func _build_hud() -> void:
 	light_btn.pressed.connect(func() -> void: _player.toggle_flashlight())
 	hud.add_child(light_btn)
 	# ダッシュボタン（スマホ用・押している間だけダッシュ）
-	var sprint_btn := Button.new()
+	_sprint_btn = Button.new()
+	var sprint_btn := _sprint_btn
 	sprint_btn.text = "ダッシュ"
 	sprint_btn.add_theme_font_override("font", FONT)
 	sprint_btn.add_theme_font_size_override("font_size", 20)
@@ -321,12 +337,34 @@ func _build_hud() -> void:
 	sprint_btn.button_down.connect(func() -> void: _player.external_sprint = true)
 	sprint_btn.button_up.connect(func() -> void: _player.external_sprint = false)
 	hud.add_child(sprint_btn)
-	# バーチャルスティック（スマホ用）
+	# バーチャルスティック（スマホ用・左側ゾーン全体が受け口のフローティング式）
 	_joystick = Joystick.new()
-	_joystick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_joystick.position = Vector2(28, -232)
-	_joystick.size = Vector2(204, 204)
+	_joystick.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_joystick.anchor_right = 0.4
 	hud.add_child(_joystick)
+	# 一時停止ボタン（右上・両対応）
+	_pause_btn = Button.new()
+	_pause_btn.text = "一時停止"
+	_pause_btn.add_theme_font_override("font", FONT)
+	_pause_btn.add_theme_font_size_override("font_size", 18)
+	_pause_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_pause_btn.position = Vector2(-140, 12)
+	_pause_btn.size = Vector2(124, 48)
+	_pause_btn.focus_mode = Control.FOCUS_NONE
+	_pause_btn.pressed.connect(func() -> void: set_pause(true))
+	hud.add_child(_pause_btn)
+	# PC用: マウス未ロック時の案内（中央）
+	_pc_prompt = Label.new()
+	_pc_prompt.text = "クリックで視点操作をはじめる"
+	_pc_prompt.add_theme_font_override("font", FONT)
+	_pc_prompt.add_theme_font_size_override("font_size", 26)
+	_pc_prompt.add_theme_color_override("font_color", Color(1.0, 0.95, 0.85))
+	_pc_prompt.set_anchors_preset(Control.PRESET_CENTER)
+	_pc_prompt.position = Vector2(-260, 60)
+	_pc_prompt.size = Vector2(520, 40)
+	_pc_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pc_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(_pc_prompt)
 
 
 func _update_objective() -> void:
@@ -340,8 +378,9 @@ func show_message(text: String, dur: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if _finished:
+	if _finished or get_tree().paused:
 		return
+	_pc_prompt.visible = not _touch_mode and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	_elapsed += delta
 	_player.external_move = _joystick.value
 	# 開始6秒後に追跡者が動き出す
@@ -420,3 +459,100 @@ func _finish(clear: bool) -> void:
 	_chaser.active = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	game_finished.emit(clear)
+
+
+## タッチされたらタッチ用表示に切り替える。Pキーで一時停止の切り替え
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and not _touch_mode:
+		_touch_mode = true
+		_apply_touch_mode()
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_P:
+		if not _finished:
+			set_pause(not get_tree().paused)
+
+
+## スマホ/パソコンでHUDの出し分けをする
+func _apply_touch_mode() -> void:
+	_joystick.visible = _touch_mode
+	_light_btn.visible = _touch_mode
+	_sprint_btn.visible = _touch_mode
+	if _touch_mode:
+		_help_label.text = "左側タッチ: 移動スティック　右側ドラッグ: 視点　横画面がおすすめ"
+		_pc_prompt.visible = false
+	else:
+		_help_label.text = "WASD: 移動　マウス: 視点　Shift: ダッシュ　F: ライト　P: 一時停止"
+
+
+func set_pause(v: bool) -> void:
+	get_tree().paused = v
+	_pause_layer.visible = v
+	if v:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## 一時停止メニュー（再開 / 最初から / 視点の速さ）
+func _build_pause() -> void:
+	_pause_layer = CanvasLayer.new()
+	_pause_layer.layer = 20
+	_pause_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_pause_layer.visible = false
+	add_child(_pause_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_layer.add_child(dim)
+	var title := Label.new()
+	title.text = "一時停止中"
+	title.add_theme_font_override("font", FONT)
+	title.add_theme_font_size_override("font_size", 40)
+	title.set_anchors_preset(Control.PRESET_CENTER)
+	title.position = Vector2(-160, -190)
+	title.size = Vector2(320, 56)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_layer.add_child(title)
+	var resume := Button.new()
+	resume.text = "つづける"
+	resume.add_theme_font_override("font", FONT)
+	resume.add_theme_font_size_override("font_size", 24)
+	resume.set_anchors_preset(Control.PRESET_CENTER)
+	resume.position = Vector2(-120, -100)
+	resume.size = Vector2(240, 56)
+	resume.focus_mode = Control.FOCUS_NONE
+	resume.pressed.connect(func() -> void: set_pause(false))
+	_pause_layer.add_child(resume)
+	var restart := Button.new()
+	restart.text = "最初から"
+	restart.add_theme_font_override("font", FONT)
+	restart.add_theme_font_size_override("font_size", 24)
+	restart.set_anchors_preset(Control.PRESET_CENTER)
+	restart.position = Vector2(-120, -28)
+	restart.size = Vector2(240, 56)
+	restart.focus_mode = Control.FOCUS_NONE
+	restart.pressed.connect(func() -> void:
+		get_tree().paused = false
+		get_tree().reload_current_scene()
+	)
+	_pause_layer.add_child(restart)
+	_sens_label = Label.new()
+	_sens_label.text = "視点の速さ ×1.0"
+	_sens_label.add_theme_font_override("font", FONT)
+	_sens_label.add_theme_font_size_override("font_size", 20)
+	_sens_label.set_anchors_preset(Control.PRESET_CENTER)
+	_sens_label.position = Vector2(-160, 52)
+	_sens_label.size = Vector2(320, 32)
+	_sens_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_layer.add_child(_sens_label)
+	var slider := HSlider.new()
+	slider.min_value = 0.5
+	slider.max_value = 2.0
+	slider.step = 0.1
+	slider.value = 1.0
+	slider.set_anchors_preset(Control.PRESET_CENTER)
+	slider.position = Vector2(-160, 92)
+	slider.size = Vector2(320, 32)
+	slider.focus_mode = Control.FOCUS_NONE
+	slider.value_changed.connect(func(v: float) -> void:
+		_player.look_scale = v
+		_sens_label.text = "視点の速さ ×%.1f" % v
+	)
+	_pause_layer.add_child(slider)

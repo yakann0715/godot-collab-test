@@ -9,6 +9,7 @@ var walk_speed := 4.3
 var sprint_speed := 6.8
 var external_move := Vector2.ZERO  # スティック入力（world が毎フレーム入れる）
 var external_sprint := false  # ダッシュボタン（world のHUDが入れる）
+var look_scale := 1.0  # 視点の速さ倍率（一時停止メニューのスライダで変わる）
 var flicker_target := false  # 追跡者が近いと true になり、ライトが明滅する
 
 var _gravity := 12.0
@@ -124,8 +125,9 @@ func _physics_process(delta: float) -> void:
 
 ## 視点を動かす（マウス=player自身、タッチ=視点エリアから呼ばれる）
 func apply_look(relative: Vector2, sensitivity: float) -> void:
-	rotate_y(-relative.x * sensitivity)
-	_pitch = clampf(_pitch - relative.y * sensitivity, -1.35, 1.35)
+	var s := sensitivity * look_scale
+	rotate_y(-relative.x * s)
+	_pitch = clampf(_pitch - relative.y * s, -1.35, 1.35)
 	_head.rotation.x = _pitch
 
 
