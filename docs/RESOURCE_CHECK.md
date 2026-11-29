@@ -10,7 +10,7 @@
 
 1. 対象の作業ブランチを clone する（または手元の clone でそのブランチを checkout）
 2. 実素材を所定の場所に入れる
-   - 3D モデルは `docs/MODELS.md` の規約とパスに従う
+   - 3D モデルは `docs/RESOURCES.md` の規約とパスに従う
    - 画像などは `assets/` の所定フォルダへ（`assets_manifest.txt` を参照）
 3. Godot で Web 向けに書き出す
    - WSL2 でも可。初回だけエクスポートテンプレートのインストールが必要
