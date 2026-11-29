@@ -6,6 +6,8 @@ extends CharacterBody3D
 
 signal caught
 
+const MODEL_PATH := "res://assets/models/chaser.glb"
+const MODEL_SCALE := 0.7
 var active := false
 var speed := 3.0
 
@@ -16,6 +18,7 @@ var _path: Array[Vector2i] = []
 var _repath := 0.0
 var _caught_sent := false
 var _t := 0.0
+var _model: Node3D
 var _body: MeshInstance3D
 var _lamp: OmniLight3D
 
@@ -26,6 +29,7 @@ func setup(world: Node, astar: AStarGrid2D, target: Node3D) -> void:
 	_target = target
 
 
+
 func _ready() -> void:
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
@@ -34,24 +38,37 @@ func _ready() -> void:
 	shape.shape = capsule
 	shape.position.y = 1.05
 	add_child(shape)
-	# 黒い体
-	_body = MeshInstance3D.new()
-	var body_mesh := CapsuleMesh.new()
-	body_mesh.radius = 0.42
-	body_mesh.height = 2.2
-	_body.mesh = body_mesh
-	_body.position.y = 1.1
-	_body.material_override = _mat(Color(0.02, 0.02, 0.03))
-	add_child(_body)
-	# 頭
-	var head := MeshInstance3D.new()
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.27
-	head_mesh.height = 0.54
-	head.mesh = head_mesh
-	head.position.y = 2.15
-	head.material_override = _mat(Color(0.03, 0.03, 0.04))
-	add_child(head)
+
+	# 見た目: 実モデルがあれば差し替え、なければダミー形状
+	if ResourceLoader.exists(MODEL_PATH):
+		_model = (load(MODEL_PATH) as PackedScene).instantiate()
+		_model.scale = Vector3.ONE * MODEL_SCALE
+		_model.rotation.y = PI
+		add_child(_model)
+
+		_body = MeshInstance3D.new()
+		add_child(_body)
+	else:
+		# 黒い体
+		_body = MeshInstance3D.new()
+		var body_mesh := CapsuleMesh.new()
+		body_mesh.radius = 0.42
+		body_mesh.height = 2.2
+		_body.mesh = body_mesh
+		_body.position.y = 1.1
+		_body.material_override = _mat(Color(0.02, 0.02, 0.03))
+		add_child(_body)
+
+		# 頭
+		var head := MeshInstance3D.new()
+		var head_mesh := SphereMesh.new()
+		head_mesh.radius = 0.27
+		head_mesh.height = 0.54
+		head.mesh = head_mesh
+		head.position.y = 2.15
+		head.material_override = _mat(Color(0.03, 0.03, 0.04))
+		add_child(head)
+
 	# 赤く光る両目（顔の正面 -Z 側）
 	for side in [-0.1, 0.1]:
 		var eye := MeshInstance3D.new()
@@ -60,13 +77,16 @@ func _ready() -> void:
 		eye_mesh.height = 0.09
 		eye.mesh = eye_mesh
 		eye.position = Vector3(side, 2.2, -0.23)
+
 		var eye_mat := StandardMaterial3D.new()
 		eye_mat.albedo_color = Color(1, 0.1, 0.08)
 		eye_mat.emission_enabled = true
 		eye_mat.emission = Color(1, 0.08, 0.05)
 		eye_mat.emission_energy_multiplier = 4.0
 		eye.material_override = eye_mat
+
 		add_child(eye)
+
 	# 赤いライト（近づくと壁が赤く染まる）
 	_lamp = OmniLight3D.new()
 	_lamp.light_color = Color(1.0, 0.16, 0.1)
@@ -74,8 +94,8 @@ func _ready() -> void:
 	_lamp.omni_range = 6.5
 	_lamp.position.y = 1.7
 	add_child(_lamp)
-	floor_snap_length = 0.3
 
+	floor_snap_length = 0.3
 
 func _mat(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -126,6 +146,25 @@ func _physics_process(delta: float) -> void:
 		active = false
 		caught.emit()
 
+func _process(delta: float) -> void:
+	_t += delta
+	# 3: 呼吸（大きさの脈打ち）と、移動中の揺れ
+	if _model != null:
+		var breath := 1.0 + sin(_t * 1.6) * 0.02
+		_model.scale = Vector3.ONE * MODEL_SCALE * breath
+		if velocity.length() > 0.1:
+			_model.rotation.z = sin(_t * 5.0) * 0.03
+			_model.position.y = absf(sin(_t * 5.0)) * 0.04
+		else:
+			_model.rotation.z = 0.0
+			_model.position.y = 0.0
+	# 4: 近づくほどカメラが細かく震える
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		var dist := global_position.distance_to(cam.global_position)
+		var prox := clampf((7.0 - dist) / 7.0, 0.0, 1.0)
+		cam.h_offset = randf_range(-1.0, 1.0) * 0.04 * prox * prox
+		cam.v_offset = randf_range(-1.0, 1.0) * 0.04 * prox * prox
 
 func _recompute_path() -> void:
 	var from_cell: Vector2i = _world.world_to_cell(global_position)
