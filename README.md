@@ -17,6 +17,8 @@ Godot の雛形・公開ワークフロー・共同作業の文書が、最初�
    （ファイルだけがコピーされ、履歴は引き継がれない）。
 2. `docs/PROJECT.md` を埋める（プロジェクト名、役割分担、公開 URL）。
    ここが唯一の「プロジェクト固有の入口」で、他の文書はここを参照する。
+   全部を最初に埋める必要はない。リポジトリから分かる項目は、初回作業時に
+   AI が作業ブランチ上で追記する（手順は `docs/START_HERE.md`）。
 3. リポの Settings を2か所だけ設定する:
    - Pages → Build and deployment → Source を「Deploy from a branch」にし、
      ブランチは `gh-pages`、フォルダは `/ (root)` を選ぶ
@@ -50,15 +52,20 @@ AI は `PROJECT.md` を読み、役割の選択肢を提示し、役割に合っ
 - プロジェクト雛形 — `project.godot`（1280×720・Compatibility・日本語フォント指定済み）、
   `scenes/main.tscn` ＋ `scripts/main.gd` の最小サンプル、`export_presets.cfg`（Web）、`icon.svg`
 - `assets/fonts/` — 日本語フォント（M PLUS 1p）。既定フォントに日本語がないための同梱
+- `addons/dialogic/` — ノベルパート用アドオン Dialogic 2.0 Alpha 20（設定済み。詳細は `docs/NOTES-godot.md`）
+- Orchestrator（任意・依存として取得）— ビジュアルスクリプト用アドオン。本体はコミットせず、Godot 4.7.2 に対応する **v2.5.stable** を `tools/setup_orchestrator.*` で各自入れる。AI は基本使わず、管理人が手元でノードグラフの微調整に使う場合があるための控え（詳細は `docs/NOTES-godot.md`）
 - `.github/workflows/` — Web 書き出しとブランチ別公開（main はルート、作業ブランチは `/<ブランチ名>/`）、ブランチ削除時の掃除
 - `.github/ISSUE_TEMPLATE/` — リソース依頼・要望の Issue テンプレ（依頼の窓口）
 - `docs/PROJECT.md` — プロジェクト固有の設定（最初に埋める）
 - `docs/START_HERE.md` — 全チャット共通の開始手順（マスター）。GitHub 連携の前提もここ
+- `docs/READING.md` — 読むもの一覧（何を・いつ読むかはここが正）
 - `docs/RULES.md` — 共通ルールの核（プロジェクト固有の追記は PROJECT.md 側へ）
 - `docs/NOTES-godot.md` — Godot 固有の注意
+- `docs/RESOURCES.md` — 差し替え可能リソース（画像・動画・音声・3D）の規約とスロット一覧
+- `docs/RESOURCE_CHECK.md` — 実素材確認の手順（cloudflared で一時的に見せる）
+- `docs/SYNC.md` — 同期対象とプロジェクト固有ファイルの一覧
 - `docs/FOR_PARTNER.md` / `docs/GUIDE_FOR_PARTNER.md` — パートナー（演出担当）向けの配慮メモと平易な説明
 - `docs/roles/` — 役割メモ（演出担当／リソース・管理担当／雛形）
 - `docs/PARTNER_NOTES_TEMPLATE.md` — パートナー向け配慮メモの雛形
 - `tools/make_dummies.py` — ダミー素材の生成
 - `assets_manifest.txt` — 必要素材リスト（リソース担当の TODO）
-
