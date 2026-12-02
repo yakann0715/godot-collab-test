@@ -8,5 +8,9 @@ Thumbs.db
 build/
 *.tmp
 
+# Orchestrator 本体は依存として取得するのでコミットしない
+# （tools/setup_orchestrator.sh / .ps1 で固定バージョンを入れる）
+addons/orchestrator/
+
 # プロジェクト固有の生成物や本番素材の除外は、
 # PROJECT.md の素材ポリシーに従って足す。
